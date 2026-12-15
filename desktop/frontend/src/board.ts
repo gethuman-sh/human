@@ -510,6 +510,7 @@ declare global {
     runtime?: {
       EventsOn(name: string, cb: () => void): void;
       BrowserOpenURL?(url: string): void;
+      WindowSetTitle?(title: string): void;
     };
   }
 }
@@ -3019,8 +3020,13 @@ let activeProjectName = "";
 
 function setActiveProjectName(name: string): void {
   activeProjectName = name;
+  const text = boardTitle(name, bugFindingMode);
   const title = document.querySelector(".app-title");
-  if (title) title.textContent = boardTitle(name, bugFindingMode);
+  if (title) title.textContent = text;
+  // The OS title bar is what names the window to the user, so it follows the
+  // header; document.title covers the dev browser where no Wails runtime exists.
+  document.title = text;
+  window.runtime?.WindowSetTitle?.(text);
 }
 
 // Bug finding mode as the last board fetch that answered declared it. Starts
@@ -3051,6 +3057,8 @@ function showOverviewScreen(errText?: string): void {
   document.querySelector(".app-shell")?.classList.add("hidden");
   document.getElementById("projects-overview")?.classList.remove("hidden");
   stopBoardPolling();
+  // Another project must not inherit this one's mode before its first fetch.
+  bugFindingMode = false;
   setActiveProjectName("");
   void showProjectsOverview(errText);
 }

@@ -2364,9 +2364,14 @@ function stopBoardPolling() {
 let activeProjectName = "";
 function setActiveProjectName(name) {
     activeProjectName = name;
+    const text = boardTitle(name, bugFindingMode);
     const title = document.querySelector(".app-title");
     if (title)
-        title.textContent = boardTitle(name, bugFindingMode);
+        title.textContent = text;
+    // The OS title bar is what names the window to the user, so it follows the
+    // header; document.title covers the dev browser where no Wails runtime exists.
+    document.title = text;
+    window.runtime?.WindowSetTitle?.(text);
 }
 // Bug finding mode as the last board fetch that answered declared it. Starts
 // off, so a board whose first fetch fails shows everything rather than
@@ -2395,6 +2400,8 @@ function showOverviewScreen(errText) {
     document.querySelector(".app-shell")?.classList.add("hidden");
     document.getElementById("projects-overview")?.classList.remove("hidden");
     stopBoardPolling();
+    // Another project must not inherit this one's mode before its first fetch.
+    bugFindingMode = false;
     setActiveProjectName("");
     void showProjectsOverview(errText);
 }
