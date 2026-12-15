@@ -27,6 +27,10 @@ func BuildDoctorCmd() *cobra.Command {
 			"'human doctor toolchain' is the one check that answers about the machine it runs\n" +
 			"on rather than the daemon's host: a container asking whether its Go satisfies the\n" +
 			"project's go.mod.",
+		// doctor is runnable and also has a subcommand, so the root's
+		// unknown-subcommand guard leaves it alone; without NoArgs a mistyped
+		// `human doctor toolchian` runs the full report and exits 0.
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			out := cmd.OutOrStdout()
 
