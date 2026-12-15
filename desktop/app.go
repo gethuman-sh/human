@@ -370,25 +370,25 @@ func (a *App) viewerIdentity(client *daemon.Client, info daemon.DaemonInfo) view
 	return identityOf(a.currentUser)
 }
 
-// boardAppearance resolves how faint a not-mine card should render for this
-// project, as a percent of full opacity. It is deliberately NOT memoized like
-// currentUser: the value is a person's live preference, so editing it in the
-// settings page and refreshing the board must show the change without
-// restarting the app.
+// boardAppearance resolves the project's declared "ui" section: how faint a
+// not-mine card renders and whether the board runs in bug finding mode. It is
+// deliberately NOT memoized like currentUser: these are a person's live
+// preferences, so editing them in the settings page and refreshing the board
+// must show the change without restarting the app.
 //
-// Zero — no project dir, an unreadable or unparseable config, nothing
-// declared, or a value outside the usable range — means "say nothing", and
-// the frontend then leaves the stylesheet's shipped default in force.
-func (a *App) boardAppearance(info daemon.DaemonInfo) int {
+// The zero Appearance — no project dir, or an unreadable or unparseable
+// config — means "say nothing": the frontend keeps the stylesheet's shipped
+// dimming and shows the full board.
+func (a *App) boardAppearance(info daemon.DaemonInfo) appearance.Appearance {
 	dir := projectKeyOf(info)
 	if dir == "" {
-		return 0
+		return appearance.Appearance{}
 	}
 	ui, err := a.appearanceConfig(dir)
 	if err != nil {
-		return 0
+		return appearance.Appearance{}
 	}
-	return ui.DimPercent()
+	return ui
 }
 
 // identityOf lifts a single tracker-reported name into an Identity, dropping an
@@ -440,7 +440,7 @@ func (a *App) boardView(client *daemon.Client) (daemon.BoardView, []daemon.Track
 // live is what this machine could see of running agents; a zero LiveAgents (nil
 // Names) means it could not look, and every card then renders exactly as it did
 // before liveness existed.
-func applyLocal(view daemon.BoardView, ideaCols map[string]int, mocks map[string]cardMockupInfo, prefs boardprefs.Prefs, viewer vieweridentity.Identity, dimPercent int, live board.LiveAgents) BoardData {
+func applyLocal(view daemon.BoardView, ideaCols map[string]int, mocks map[string]cardMockupInfo, prefs boardprefs.Prefs, viewer vieweridentity.Identity, ui appearance.Appearance, live board.LiveAgents) BoardData {
 	view.ColumnOrder = prefs.Columns
 	for i := range view.Cards {
 		c := &view.Cards[i]
@@ -458,10 +458,11 @@ func applyLocal(view daemon.BoardView, ideaCols map[string]int, mocks map[string
 	// Liveness is viewer-local for the same reason ownership is: only this
 	// machine can see its own containers, and only it knows its own daemon id.
 	board.MarkAgentLiveness(view.Cards, live)
-	// The dimming STRENGTH is viewer-local for the same reason the identity is:
-	// both are declared in this machine's .humanconfig, and neither belongs to
-	// the shared board Compose returns.
-	view.DimPercent = dimPercent
+	// The dimming STRENGTH and the bug finding mode are viewer-local for the
+	// same reason the identity is: all are declared in this machine's
+	// .humanconfig, and none belongs to the shared board Compose returns.
+	view.DimPercent = ui.DimPercent()
+	view.BugFindingMode = ui.BugFindingMode
 	return view
 }
 
