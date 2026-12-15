@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -41,4 +42,33 @@ func TestPrintCheck_rendersSeverity(t *testing.T) {
 	assert.Contains(t, out, "✓ docker — running")
 	assert.Contains(t, out, "✗ tracker — no credentials")
 	assert.Contains(t, out, "! proxy — failed once")
+}
+
+// A mistyped subcommand must be refused before the report runs; without the
+// guard it fell through to the full report and exited 0 whenever a daemon was
+// up. The refusal comes from argument validation, so it is asserted by its
+// message: a daemon-unreachable error would otherwise satisfy a bare Error.
+func TestDoctorCmd_unknownSubcommandIsRejected(t *testing.T) {
+	// Mounted under a parent as in the real CLI: a command executed as its own
+	// root gets cobra's legacy unknown-command check for free, which would
+	// pass with the guard removed.
+	root := &cobra.Command{Use: "human", SilenceUsage: true, SilenceErrors: true}
+	root.AddCommand(BuildDoctorCmd())
+	var out bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetArgs([]string{"doctor", "toolchian"})
+
+	err := root.Execute()
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `unknown command "toolchian"`)
+	assert.NotContains(t, out.String(), "daemon")
+}
+
+func TestDoctorCmd_toolchainStillResolvesAsSubcommand(t *testing.T) {
+	found, rest, err := BuildDoctorCmd().Find([]string{"toolchain"})
+	require.NoError(t, err)
+	assert.Equal(t, "toolchain", found.Name())
+	assert.Empty(t, rest)
 }
