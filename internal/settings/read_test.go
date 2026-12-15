@@ -182,6 +182,21 @@ func TestSnapshot_uiSectionLeaf(t *testing.T) {
 	assert.False(t, v.RestartRequired)
 }
 
+// The bug finding mode is a second leaf of the same singleton group, rendered
+// by the generic form as a toggle.
+func TestSnapshot_uiBugFindingModeLeaf(t *testing.T) {
+	dir := writeFixture(t, ".humanconfig.yaml", "ui:\n  bug_finding_mode: true\n")
+	doc, err := Snapshot(dir)
+	require.NoError(t, err)
+
+	v := valueByPath(t, doc, "ui.bug_finding_mode")
+	assert.Equal(t, "appearance", v.Section)
+	assert.Equal(t, "ui", v.Group)
+	assert.Equal(t, TypeBool, v.Type)
+	assert.Equal(t, true, v.Value)
+	assert.False(t, v.RestartRequired)
+}
+
 // A project that configured nothing still gets the editable row — the schema is
 // a skeleton, not a mirror of what happens to be in the file.
 func TestSnapshot_uiSectionAbsent(t *testing.T) {

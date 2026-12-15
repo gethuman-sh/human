@@ -5,6 +5,7 @@ package main
 import (
 	"testing"
 
+	"github.com/gethuman-sh/human/internal/appearance"
 	"github.com/gethuman-sh/human/internal/board"
 	"github.com/gethuman-sh/human/internal/boardprefs"
 	"github.com/gethuman-sh/human/internal/daemon"
@@ -39,7 +40,7 @@ func TestQuickPaintRestoresColumnsBeforeTheViewerOverlay(t *testing.T) {
 	}}
 
 	view := board.RestoreStages(board.Compose(liteResults("SC-1", "SC-2"), true), last)
-	got := applyLocal(view, map[string]int{"SC-1": 2}, nil, boardprefs.Prefs{}, vieweridentity.Identity{}, 0, board.LiveAgents{})
+	got := applyLocal(view, map[string]int{"SC-1": 2}, nil, boardprefs.Prefs{}, vieweridentity.Identity{}, appearance.Appearance{}, board.LiveAgents{})
 
 	byKey := map[string]daemon.BoardViewCard{}
 	for _, card := range got.Cards {
@@ -60,7 +61,7 @@ func TestQuickPaintRestoresColumnsBeforeTheViewerOverlay(t *testing.T) {
 // ticket in Backlog, which is the behaviour a daemon predating the route keeps.
 func TestQuickPaintWithoutARememberedBoardIsUnchanged(t *testing.T) {
 	view := board.RestoreStages(board.Compose(liteResults("SC-1"), true), daemon.BoardView{})
-	got := applyLocal(view, nil, nil, boardprefs.Prefs{}, vieweridentity.Identity{}, 0, board.LiveAgents{})
+	got := applyLocal(view, nil, nil, boardprefs.Prefs{}, vieweridentity.Identity{}, appearance.Appearance{}, board.LiveAgents{})
 
 	if len(got.Cards) != 1 {
 		t.Fatalf("cards = %d, want 1", len(got.Cards))

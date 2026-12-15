@@ -422,6 +422,12 @@ type BoardView struct {
 	// the wire, so a project that configured nothing ships exactly today's
 	// payload and the frontend leaves the stylesheet's :root fallback alone.
 	DimPercent int `json:"dimPercent,omitempty"`
+	// BugFindingMode is .humanconfig's ui.bug_finding_mode: the board shows
+	// only the Bugs pane. Viewer-local like DimPercent — filled by the desktop
+	// overlay, never by Compose or the daemon — so no protocol bump: a daemon
+	// never sends it, and false is omitted, leaving an unconfigured project's
+	// payload byte-identical.
+	BugFindingMode bool `json:"bugFindingMode,omitempty"`
 	// CachedAt is when this board was composed, stamped only on the copy kept as
 	// the last-good snapshot. A refresh that fails serves that snapshot with a
 	// banner saying so — but "the last board that loaded" carries no age, so a

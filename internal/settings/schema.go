@@ -182,6 +182,9 @@ func buildRegistry() []SectionDef {
 					Key: "dim_percent", Label: "Not-mine card dimming", Type: TypeInt,
 					Min: appearanceMinDim, Max: appearanceMaxDim,
 					Description: "How visible a card owned by someone else is, in percent of full opacity (5–100). 100 turns the dimming off. Clear the field to return to the shipped default of 35.",
+				}, {
+					Key: "bug_finding_mode", Label: "Bug finding mode", Type: TypeBool,
+					Description: "Show only the Bugs pane (bugs, security, gardening); the workflow board and the Features view are hidden. Takes effect on the next board refresh.",
 				}},
 			}},
 		},

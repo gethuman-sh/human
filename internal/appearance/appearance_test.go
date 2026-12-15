@@ -181,3 +181,60 @@ func TestLoad_settingsRowClearedReturnsToDefault(t *testing.T) {
 		t.Fatalf("a cleared row must declare nothing, got %d", a.DimPercent())
 	}
 }
+
+func TestLoad_readsBugFindingMode(t *testing.T) {
+	dir := writeConfig(t, "ui:\n  bug_finding_mode: true\n")
+
+	a, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.BugFindingMode {
+		t.Fatal("a declared bug_finding_mode must load as true")
+	}
+	// The two ui knobs are independent: turning the mode on declares no
+	// dimming, so the shipped default stays in force.
+	if a.Declared() {
+		t.Fatalf("bug_finding_mode alone must declare no dimming, got %d", a.DimPercent())
+	}
+}
+
+func TestLoad_bugFindingModeDefaultsOff(t *testing.T) {
+	dir := writeConfig(t, "ui:\n  dim_percent: 20\n")
+
+	a, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.BugFindingMode {
+		t.Fatal("a ui section without bug_finding_mode must show the full board")
+	}
+}
+
+// Same pin as for dim_percent: the settings row and the board must agree on
+// the key and the type, or the toggle saves and changes nothing.
+func TestLoad_readsBugFindingModeTheSettingsPageWrites(t *testing.T) {
+	dir := t.TempDir()
+	if err := settings.SetValue(dir, "ui.bug_finding_mode", true); err != nil {
+		t.Fatal(err)
+	}
+
+	a, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.BugFindingMode {
+		t.Fatal("Load must read the bug_finding_mode the settings page saved")
+	}
+
+	if err := settings.SetValue(dir, "ui.bug_finding_mode", false); err != nil {
+		t.Fatal(err)
+	}
+	a, err = Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.BugFindingMode {
+		t.Fatal("switching the toggle off must bring the full board back")
+	}
+}

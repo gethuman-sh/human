@@ -797,6 +797,10 @@ export interface BoardPayload<C> {
   // Declared not-mine dimming, in percent of full opacity; absent means the
   // stylesheet default applies (SC-3409).
   dimPercent?: number;
+  // ui.bug_finding_mode: only the Bugs pane is shown; absent means the full
+  // board. Read by board.ts directly, not carried on BoardState, because a
+  // failed fetch must not reset it.
+  bugFindingMode?: boolean;
   // Pipeline-level flow signal; absent means no claim (SC-3577).
   flow?: BoardFlow;
 }

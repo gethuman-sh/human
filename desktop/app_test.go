@@ -106,7 +106,7 @@ func TestBoardAppearanceUsesDeclaredPercent(t *testing.T) {
 		Projects: []daemon.ProjectInfo{{Dir: "/tmp/project"}},
 	}
 
-	if got := app.boardAppearance(info); got != 20 {
+	if got := app.boardAppearance(info).DimPercent(); got != 20 {
 		t.Fatalf("boardAppearance = %d, want 20", got)
 	}
 }
@@ -120,7 +120,7 @@ func TestBoardAppearanceWithoutProjectDirSaysNothing(t *testing.T) {
 		return noDeclaredAppearance(dir)
 	}}
 
-	if got := app.boardAppearance(daemon.DaemonInfo{}); got != 0 {
+	if got := app.boardAppearance(daemon.DaemonInfo{}).DimPercent(); got != 0 {
 		t.Fatalf("boardAppearance = %d, want 0", got)
 	}
 	if calls != 0 {
@@ -136,7 +136,7 @@ func TestBoardAppearanceFallsBackOnUnreadableConfig(t *testing.T) {
 	}}
 	info := daemon.DaemonInfo{Projects: []daemon.ProjectInfo{{Dir: "/tmp/project"}}}
 
-	if got := app.boardAppearance(info); got != 0 {
+	if got := app.boardAppearance(info).DimPercent(); got != 0 {
 		t.Fatalf("boardAppearance = %d, want 0 on a failed read", got)
 	}
 }
@@ -149,7 +149,7 @@ func TestBoardAppearanceRejectsOutOfRange(t *testing.T) {
 		app := &App{appearanceConfig: func(dir string) (appearance.Appearance, error) {
 			return appearance.Appearance{Dim: dim}, nil
 		}}
-		if got := app.boardAppearance(info); got != 0 {
+		if got := app.boardAppearance(info).DimPercent(); got != 0 {
 			t.Fatalf("boardAppearance for Dim=%d = %d, want 0", dim, got)
 		}
 	}
@@ -158,15 +158,57 @@ func TestBoardAppearanceRejectsOutOfRange(t *testing.T) {
 // The strength rides the same viewer-local overlay as the ownership flag it
 // modulates, so both halves of the feature land on the payload together.
 func TestApplyLocalCarriesDimPercent(t *testing.T) {
-	got := applyLocal(daemon.BoardView{}, nil, nil, boardprefs.Prefs{}, vieweridentity.Identity{}, 20, board.LiveAgents{})
+	got := applyLocal(daemon.BoardView{}, nil, nil, boardprefs.Prefs{}, vieweridentity.Identity{}, appearance.Appearance{Dim: 20}, board.LiveAgents{})
 	if got.DimPercent != 20 {
 		t.Fatalf("DimPercent = %d, want 20", got.DimPercent)
 	}
 
 	// Zero stays zero so it is omitted from the wire and the frontend leaves
 	// the stylesheet alone.
-	got = applyLocal(daemon.BoardView{}, nil, nil, boardprefs.Prefs{}, vieweridentity.Identity{}, 0, board.LiveAgents{})
+	got = applyLocal(daemon.BoardView{}, nil, nil, boardprefs.Prefs{}, vieweridentity.Identity{}, appearance.Appearance{}, board.LiveAgents{})
 	if got.DimPercent != 0 {
 		t.Fatalf("DimPercent = %d, want 0", got.DimPercent)
+	}
+}
+
+// Bug finding mode rides the same overlay as the dimming: declared in this
+// machine's .humanconfig, read on every fetch, so toggling it in the settings
+// page and refreshing switches the board without a restart.
+func TestApplyLocalCarriesBugFindingMode(t *testing.T) {
+	got := applyLocal(daemon.BoardView{}, nil, nil, boardprefs.Prefs{}, vieweridentity.Identity{}, appearance.Appearance{BugFindingMode: true}, board.LiveAgents{})
+	if !got.BugFindingMode {
+		t.Fatal("a declared bug finding mode must reach the board payload")
+	}
+
+	// Undeclared stays false, so it is omitted from the wire and the full
+	// board renders exactly as before.
+	got = applyLocal(daemon.BoardView{}, nil, nil, boardprefs.Prefs{}, vieweridentity.Identity{}, appearance.Appearance{}, board.LiveAgents{})
+	if got.BugFindingMode {
+		t.Fatal("an undeclared mode must leave the full board")
+	}
+}
+
+func TestBoardAppearancePassesBugFindingMode(t *testing.T) {
+	app := &App{appearanceConfig: func(dir string) (appearance.Appearance, error) {
+		return appearance.Appearance{BugFindingMode: true}, nil
+	}}
+	info := daemon.DaemonInfo{Projects: []daemon.ProjectInfo{{Dir: "/tmp/project"}}}
+
+	if !app.boardAppearance(info).BugFindingMode {
+		t.Fatal("boardAppearance must pass the declared bug finding mode through")
+	}
+}
+
+// A config that fails to read says nothing about the mode either: the full
+// board is the safe answer, because hiding views on a parse error would read
+// as lost work.
+func TestBoardAppearanceUnreadableConfigShowsFullBoard(t *testing.T) {
+	app := &App{appearanceConfig: func(dir string) (appearance.Appearance, error) {
+		return appearance.Appearance{BugFindingMode: true}, errors.WithDetails("malformed config")
+	}}
+	info := daemon.DaemonInfo{Projects: []daemon.ProjectInfo{{Dir: "/tmp/project"}}}
+
+	if app.boardAppearance(info).BugFindingMode {
+		t.Fatal("a failed read must not switch the board into bug finding mode")
 	}
 }

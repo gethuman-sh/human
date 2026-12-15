@@ -30,12 +30,18 @@ const (
 	MaxDimPercent = 100
 )
 
-// Appearance is the declared board appearance. One field today; the section
-// exists so the next appearance knob is one field and one token.
+// Appearance is the declared board appearance.
 type Appearance struct {
 	// Dim is how visible a card owned by someone else renders, in percent of
 	// full opacity. Zero means undeclared — see DimPercent.
 	Dim int `mapstructure:"dim_percent"`
+	// BugFindingMode narrows the board to the work of finding and fixing
+	// defects: the Bugs pane is the board, and the feature views are not
+	// offered at all. A person running only the scan-and-fix half of the
+	// pipeline should not have to look past a feature workflow they do not
+	// use. False — the zero value — is the full board, so a project that
+	// declares nothing renders exactly as before.
+	BugFindingMode bool `mapstructure:"bug_finding_mode"`
 }
 
 // Load reads the "ui" section from .humanconfig in dir. A missing file or

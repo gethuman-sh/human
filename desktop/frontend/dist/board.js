@@ -10,6 +10,7 @@
 // call unconditionally on the hot paths below.
 import { celebrateDrop, ghostTilt, initFancy, isThemeToggleChord, toggleTheme, trail, } from "./fancy.js";
 import { applyNotMineOpacity } from "./appearance.js";
+import { boardTitle, landingView, viewHidden } from "./board-mode.js";
 import { initPermissions } from "./permissions.js";
 import { bugsHeaderHTML, securityHeaderHTML, gardeningHeaderHTML } from "./board-findbugs.js";
 import { initMockupsView, showMockups, setPendingMockupSlug, setChosenMockup, } from "./mockupsview.js";
@@ -2232,6 +2233,7 @@ async function initialLoad() {
             // Suppress the quick-phase error: the full reconcile surfaces it, and
             // clearing it here avoids a banner that flickers away a moment later.
             current = boardStateFromPayload(quick, true);
+            applyBugFindingMode(!!quick.bugFindingMode);
             boardLoading = false;
             stagesLoading = true;
             render();
@@ -2260,6 +2262,10 @@ async function reconcile(opts = {}) {
         if (epoch !== reconcileEpoch)
             return;
         current = boardStateFromPayload(data);
+        // Only a fetch that answered may change the mode. The catch below leaves
+        // it alone: a daemon blip says nothing about the config, and flipping the
+        // whole view on every transient error would be worse than a stale mode.
+        applyBugFindingMode(!!data.bugFindingMode);
         // A probe that FAILED says nothing about whether a sweep is running, so the
         // previous answer stands rather than flipping the indicator to "not
         // scanning" on a transient error (SC-4151 E12).
@@ -2353,10 +2359,36 @@ function stopBoardPolling() {
         safetyPollTimer = null;
     }
 }
+// Kept so applyBugFindingMode can re-title the header without the caller
+// handing the project name back in.
+let activeProjectName = "";
 function setActiveProjectName(name) {
+    activeProjectName = name;
+    const text = boardTitle(name, bugFindingMode);
     const title = document.querySelector(".app-title");
     if (title)
-        title.textContent = name ? `human — workflow board · ${name}` : "human — workflow board";
+        title.textContent = text;
+    // The OS title bar is what names the window to the user, so it follows the
+    // header; document.title covers the dev browser where no Wails runtime exists.
+    document.title = text;
+    window.runtime?.WindowSetTitle?.(text);
+}
+// Bug finding mode as the last board fetch that answered declared it. Starts
+// off, so a board whose first fetch fails shows everything rather than
+// guessing a mode the config may not hold.
+let bugFindingMode = false;
+// applyBugFindingMode takes the feature views off the rail (or puts them back)
+// and moves a window sitting on one of them to the Bugs pane. Cheap and
+// idempotent, so every fetch re-asserts the config rather than tracking edges.
+function applyBugFindingMode(mode) {
+    bugFindingMode = mode;
+    document.querySelectorAll(".rail-item").forEach((item) => {
+        item.classList.toggle("hidden", viewHidden(item.dataset.view ?? "", mode));
+    });
+    setActiveProjectName(activeProjectName);
+    const landing = landingView(activeView, mode);
+    if (landing !== activeView)
+        selectView(landing);
 }
 function showAppShell(projectName) {
     document.querySelector(".app-shell")?.classList.remove("hidden");
@@ -2368,6 +2400,8 @@ function showOverviewScreen(errText) {
     document.querySelector(".app-shell")?.classList.add("hidden");
     document.getElementById("projects-overview")?.classList.remove("hidden");
     stopBoardPolling();
+    // Another project must not inherit this one's mode before its first fetch.
+    bugFindingMode = false;
     setActiveProjectName("");
     void showProjectsOverview(errText);
 }
@@ -3722,7 +3756,13 @@ function renderFeatures(doc) {
 // "board" and "agents" are real views swapped in the main area; other rail
 // items are disabled placeholders. Adding a view means an enabled `.rail-item`
 // in index.html plus a `case` in selectView — the agents view is the reference.
-function selectView(view) {
+// The view on screen; index.html opens on the board.
+let activeView = "board";
+function selectView(requested) {
+    // A deep link into a view the mode hides (none exists today) lands on the
+    // Bugs pane instead of showing a view whose rail item is gone.
+    const view = landingView(requested, bugFindingMode);
+    activeView = view;
     document.querySelectorAll(".rail-item").forEach((item) => {
         const active = item.dataset.view === view;
         item.classList.toggle("active", active);
