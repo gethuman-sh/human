@@ -261,12 +261,20 @@ func (m *Manager) execClaudeDetached(ctx context.Context, containerID, remoteUse
 		return nil, errors.WrapWithDetails(err, "creating agent exec")
 	}
 
+	// The commit is read before the process starts, so nothing the run does
+	// can move it first. An unreadable one is left empty: readers treat that
+	// as "unknown", never as a commit.
+	startCommit := ""
+	if worktree != "" {
+		startCommit, _ = gitrepo.RevParse(ctx, worktree, "HEAD")
+	}
+
 	// Record the exact launch before detaching. A log-store failure must not
 	// block launching the agent — degrade to no tee rather than failing Start.
 	exe, logErr := NewExecution(LaunchRecord{
 		ID: newExecID(), Agent: opts.Name, Prompt: opts.Prompt,
 		Argv: cmd, Model: opts.Model, ContainerID: containerID, StartedAt: time.Now(),
-		Worktree: worktree, RepoDir: repoDir,
+		Worktree: worktree, RepoDir: repoDir, StartCommit: startCommit,
 	})
 
 	// ExecAttach starts the exec; closing the hijacked stream detaches without

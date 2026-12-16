@@ -20,6 +20,7 @@ type fakeScanRuns struct {
 	base       map[string]findings.ScanBase
 	pending    map[string]findings.PendingBase
 	settled    map[string]bool
+	settledAt  map[string]string
 	upkeep     []findings.UpkeepEntry
 	readErr    error
 	baseErr    error
@@ -37,14 +38,15 @@ func (f *fakeScanRuns) PendingScanBase(_ context.Context, _ string, scan string)
 	return p, ok, nil
 }
 
-func (f *fakeScanRuns) SettleScanBase(_ context.Context, _ string, scan string, finished bool) error {
+func (f *fakeScanRuns) SettleScanBase(_ context.Context, _ string, scan string, finished bool, commit string) error {
 	if f.settleErr != nil {
 		return f.settleErr
 	}
 	if f.settled == nil {
-		f.settled = map[string]bool{}
+		f.settled, f.settledAt = map[string]bool{}, map[string]string{}
 	}
 	f.settled[scan] = finished
+	f.settledAt[scan] = commit
 	delete(f.pending, scan)
 	return nil
 }
@@ -335,6 +337,7 @@ func TestScanRunEndingOf(t *testing.T) {
 // that stopped leaves the base, so the next scoped run reads what it missed,
 // and the log says it stopped.
 func TestScanSchedulerPass_settlesTheLastRunsBase(t *testing.T) {
+	const readSHA = "0123456789abcdef0123456789abcdef01234567"
 	launchedAt := time.Date(2026, 12, 16, 2, 0, 0, 0, time.UTC)
 	for _, c := range []struct {
 		name    string
@@ -350,13 +353,13 @@ func TestScanSchedulerPass_settlesTheLastRunsBase(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := newSchedulerFixture()
 			f.runs.last["findbugs"] = launchedAt
-			f.runs.pending["findbugs"] = findings.PendingBase{Commit: "abc", At: launchedAt}
+			f.runs.pending["findbugs"] = findings.PendingBase{At: launchedAt}
 			var askedName string
 			var askedSince time.Time
 			deps := f.deps()
-			deps.RunEnding = func(name string, startedBy time.Time) ScanRunEnding {
+			deps.RunEnding = func(name string, startedBy time.Time) (ScanRunEnding, string) {
 				askedName, askedSince = name, startedBy
-				return c.ending
+				return c.ending, readSHA
 			}
 			assert.Empty(t, scanSchedulerPass(context.Background(), deps), "settling is not a launch")
 			assert.Equal(t, "findbugs", askedName)
@@ -364,6 +367,9 @@ func TestScanSchedulerPass_settlesTheLastRunsBase(t *testing.T) {
 			finished, decided := f.runs.settled["findbugs"]
 			assert.Equal(t, c.decided, decided)
 			assert.Equal(t, c.settled, finished)
+			if decided {
+				assert.Equal(t, readSHA, f.runs.settledAt["findbugs"], "the base is the commit the run read")
+			}
 			if c.logged {
 				require.Len(t, f.runs.upkeep, 1)
 				assert.Equal(t, findings.UpkeepEntry{At: f.now, Area: findings.AreaBugs, Scan: "findbugs", Event: findings.EventRunStopped}, f.runs.upkeep[0])
@@ -374,8 +380,21 @@ func TestScanSchedulerPass_settlesTheLastRunsBase(t *testing.T) {
 	}
 }
 
+// A commit the run record holds goes into the next run's command line, so
+// anything that is not one is dropped, which makes that run a full sweep.
+func TestScanSchedulerPass_settlesOnlyACommit(t *testing.T) {
+	f := newSchedulerFixture()
+	f.runs.last["findbugs"] = f.now.Add(-time.Hour)
+	f.runs.pending["findbugs"] = findings.PendingBase{At: f.now.Add(-time.Hour)}
+	deps := f.deps()
+	deps.RunEnding = func(string, time.Time) (ScanRunEnding, string) { return ScanRunFinished, "HEAD; rm -rf /" }
+	scanSchedulerPass(context.Background(), deps)
+	assert.Equal(t, map[string]bool{"findbugs": true}, f.runs.settled)
+	assert.Equal(t, "", f.runs.settledAt["findbugs"])
+}
+
 func TestScanSchedulerPass_settleFailuresStayQuiet(t *testing.T) {
-	ended := func(string, time.Time) ScanRunEnding { return ScanRunStopped }
+	ended := func(string, time.Time) (ScanRunEnding, string) { return ScanRunStopped, "" }
 
 	f := newSchedulerFixture()
 	deps := f.deps()

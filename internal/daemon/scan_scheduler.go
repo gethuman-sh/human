@@ -57,7 +57,7 @@ type ScanRuns interface {
 	RecordScanRun(ctx context.Context, project, scan string, at time.Time) error
 	LastScanBase(ctx context.Context, project, scan string) (findings.ScanBase, error)
 	PendingScanBase(ctx context.Context, project, scan string) (findings.PendingBase, bool, error)
-	SettleScanBase(ctx context.Context, project, scan string, finished bool) error
+	SettleScanBase(ctx context.Context, project, scan string, finished bool, commit string) error
 	AppendUpkeep(ctx context.Context, e findings.UpkeepEntry) error
 }
 
@@ -151,10 +151,10 @@ type ScanSchedulerDeps struct {
 	// empty for a full sweep.
 	Launch func(scan, since string) error
 	// RunEnding reports how the agent's newest run ended, if that run started
-	// at or after startedBy; an older run, or none, is ScanRunEndUnknown. Nil
-	// leaves every launched run's base pending, so scoped runs keep reading
-	// from the last settled one.
-	RunEnding func(agentName string, startedBy time.Time) ScanRunEnding
+	// at or after startedBy, and the commit it read; an older run, or none, is
+	// ScanRunEndUnknown. Nil leaves every launched run pending, so scoped runs
+	// keep reading from the last settled base.
+	RunEnding func(agentName string, startedBy time.Time) (ScanRunEnding, string)
 	Now       func() time.Time
 	Interval  time.Duration
 	Logger    zerolog.Logger
@@ -260,12 +260,17 @@ func settleScanBase(ctx context.Context, deps ScanSchedulerDeps, runs ScanRuns, 
 	if !ok {
 		return
 	}
-	ending := deps.RunEnding(agentName, pending.At)
+	ending, commit := deps.RunEnding(agentName, pending.At)
 	if ending == ScanRunEndUnknown {
 		return
 	}
+	// The commit ends up in the command the next run executes, so anything
+	// that is not a commit is dropped here, which makes that run a full sweep.
+	if !IsCommitSHA(commit) {
+		commit = ""
+	}
 	finished := ending == ScanRunFinished
-	if err := runs.SettleScanBase(ctx, project, scan, finished); err != nil {
+	if err := runs.SettleScanBase(ctx, project, scan, finished, commit); err != nil {
 		log.Warn().Err(err).Msg("scan scheduler: cannot settle the last run's commit")
 		return
 	}

@@ -4823,10 +4823,6 @@ func launchScan(reg *daemon.ProjectRegistry, scan, since string) error {
 		_ = (&agent.Manager{Docker: docker}).Delete(context.Background(), agentSpec.Name)
 		_ = docker.Close()
 	}
-	// The agent works in the project checkout itself, so the commit checked out
-	// there now is the one this run scans, and the one the next scoped run
-	// looks back to.
-	head := checkoutHead(entry.Dir)
 	if !daemon.IsCommitSHA(since) {
 		since = ""
 	}
@@ -4840,25 +4836,15 @@ func launchScan(reg *daemon.ProjectRegistry, scan, since string) error {
 	if err := (dockerAgentLauncher{}).Launch(context.Background(), agentSpec.Name, skill, entry.Dir, entry.Dir, ""); err != nil {
 		return err
 	}
-	recordScanRun(ledgerProject(reg, entry), scan, head, since, started)
+	recordScanRun(ledgerProject(reg, entry), scan, since, started)
 	return nil
-}
-
-// checkoutHead is the commit checked out in dir, or "" when git cannot say,
-// which makes the next scheduled run a full sweep.
-func checkoutHead(dir string) string {
-	out, err := exec.Command("git", "-C", dir, "rev-parse", "HEAD").Output() // #nosec G204 -- fixed git subcommand on the registered project directory
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
 }
 
 // recordScanRun is best effort: a run that is not recorded only means the
 // scheduler may start the scan again one interval early, and a pending base
 // that is not recorded only leaves the previous base, so the next scoped run
 // reads more than it needs to.
-func recordScanRun(project, scan, head, since string, at time.Time) {
+func recordScanRun(project, scan, since string, at time.Time) {
 	full := since == ""
 	ledger, err := findings.Open(findings.DefaultDBPath())
 	if err != nil {
@@ -4866,7 +4852,7 @@ func recordScanRun(project, scan, head, since string, at time.Time) {
 	}
 	defer func() { _ = ledger.Close() }()
 	_ = ledger.RecordScanRun(context.Background(), project, scan, at)
-	_ = ledger.RecordPendingScanBase(context.Background(), project, scan, head, full, at)
+	_ = ledger.RecordPendingScanBase(context.Background(), project, scan, full, at)
 	_ = ledger.AppendUpkeep(context.Background(), daemon.ScanRunEntry(project, scan, since, at))
 }
 
@@ -4930,18 +4916,17 @@ func scanSchedulerDeps(reg *daemon.ProjectRegistry, logger zerolog.Logger) daemo
 	}
 }
 
-// scanRunEnding reads how the scan agent's newest run ended from its execution
-// record. A newest run that started before startedBy belongs to an earlier
-// launch, so the launch in question left no record and its ending is unknown.
-func scanRunEnding(agentName string, startedBy time.Time) daemon.ScanRunEnding {
+// scanRunEnding reads how the scan agent's newest run ended, and the commit
+// its worktree started on, from its execution record. A newest run that
+// started before startedBy belongs to an earlier launch, so the launch in
+// question left no record and its ending is unknown.
+func scanRunEnding(agentName string, startedBy time.Time) (daemon.ScanRunEnding, string) {
 	execs, err := agent.ListExecutions(agentName)
-	if err != nil || len(execs) == 0 || execs[0].Launch.StartedAt.Before(startedBy) {
-		return daemon.ScanRunEndUnknown
+	if err != nil || len(execs) == 0 || execs[0].Launch.StartedAt.Before(startedBy) || execs[0].Outcome == nil {
+		return daemon.ScanRunEndUnknown, ""
 	}
-	if execs[0].Outcome == nil {
-		return daemon.ScanRunEndUnknown
-	}
-	return daemon.ScanRunEndingOf(execs[0].Outcome.Process, execs[0].Outcome.Disposition)
+	run := execs[0]
+	return daemon.ScanRunEndingOf(run.Outcome.Process, run.Outcome.Disposition), run.Launch.StartCommit
 }
 
 // sharedFindings is the findings store the board and the upkeep log pass read

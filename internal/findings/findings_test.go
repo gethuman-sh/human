@@ -167,16 +167,16 @@ func TestScanBase_roundTrip(t *testing.T) {
 	assert.Equal(t, ScanBase{}, base, "a scan that never ran has no base")
 
 	full := time.Date(2026, 12, 16, 3, 0, 0, 0, time.UTC)
-	require.NoError(t, l.RecordPendingScanBase(ctx, "", "findbugs", "aaa", true, full))
+	require.NoError(t, l.RecordPendingScanBase(ctx, "", "findbugs", true, full))
 	base, err = l.LastScanBase(ctx, "", "findbugs")
 	require.NoError(t, err)
 	assert.Equal(t, ScanBase{}, base, "a launched run is no base until it finished")
 	pending, ok, err := l.PendingScanBase(ctx, "", "findbugs")
 	require.NoError(t, err)
 	require.True(t, ok)
-	assert.Equal(t, PendingBase{Commit: "aaa", Full: true, At: full}, pending)
+	assert.Equal(t, PendingBase{Full: true, At: full}, pending)
 
-	require.NoError(t, l.SettleScanBase(ctx, "", "findbugs", true))
+	require.NoError(t, l.SettleScanBase(ctx, "", "findbugs", true, "aaa"))
 	base, err = l.LastScanBase(ctx, "", "findbugs")
 	require.NoError(t, err)
 	assert.Equal(t, ScanBase{Commit: "aaa", FullAt: full}, base, "a finished full sweep is the base and the last full sweep")
@@ -184,14 +184,14 @@ func TestScanBase_roundTrip(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, ok, "nothing is pending once settled")
 
-	require.NoError(t, l.RecordPendingScanBase(ctx, "", "findbugs", "bbb", false, full.Add(24*time.Hour)))
-	require.NoError(t, l.SettleScanBase(ctx, "", "findbugs", true))
+	require.NoError(t, l.RecordPendingScanBase(ctx, "", "findbugs", false, full.Add(24*time.Hour)))
+	require.NoError(t, l.SettleScanBase(ctx, "", "findbugs", true, "bbb"))
 	base, err = l.LastScanBase(ctx, "", "findbugs")
 	require.NoError(t, err)
 	assert.Equal(t, ScanBase{Commit: "bbb", FullAt: full}, base, "a finished scoped run moves the commit and keeps the full sweep's time")
 
-	require.NoError(t, l.RecordPendingScanBase(ctx, "", "findbugs", "ccc", false, full.Add(48*time.Hour)))
-	require.NoError(t, l.SettleScanBase(ctx, "", "findbugs", false))
+	require.NoError(t, l.RecordPendingScanBase(ctx, "", "findbugs", false, full.Add(48*time.Hour)))
+	require.NoError(t, l.SettleScanBase(ctx, "", "findbugs", false, "ccc"))
 	base, err = l.LastScanBase(ctx, "", "findbugs")
 	require.NoError(t, err)
 	assert.Equal(t, ScanBase{Commit: "bbb", FullAt: full}, base, "a run that stopped leaves the base where it was")
@@ -199,8 +199,8 @@ func TestScanBase_roundTrip(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, ok)
 
-	require.NoError(t, l.RecordPendingScanBase(ctx, "", "findbugs", "ddd", true, full.Add(72*time.Hour)))
-	require.NoError(t, l.SettleScanBase(ctx, "", "findbugs", false))
+	require.NoError(t, l.RecordPendingScanBase(ctx, "", "findbugs", true, full.Add(72*time.Hour)))
+	require.NoError(t, l.SettleScanBase(ctx, "", "findbugs", false, "ddd"))
 	base, err = l.LastScanBase(ctx, "", "findbugs")
 	require.NoError(t, err)
 	assert.Equal(t, ScanBase{Commit: "bbb", FullAt: full}, base, "a full sweep that stopped is not the last full sweep")
@@ -211,7 +211,16 @@ func TestScanBase_roundTrip(t *testing.T) {
 	_, ok, err = l.PendingScanBase(ctx, "other", "findbugs")
 	require.NoError(t, err)
 	assert.False(t, ok)
-	require.NoError(t, l.SettleScanBase(ctx, "other", "findbugs", true), "settling with nothing pending changes nothing")
+	require.NoError(t, l.SettleScanBase(ctx, "other", "findbugs", true, "eee"), "settling with nothing pending changes nothing")
+	base, err = l.LastScanBase(ctx, "other", "findbugs")
+	require.NoError(t, err)
+	assert.Equal(t, ScanBase{}, base)
+
+	require.NoError(t, l.RecordPendingScanBase(ctx, "", "findbugs", false, full.Add(96*time.Hour)))
+	require.NoError(t, l.SettleScanBase(ctx, "", "findbugs", true, ""))
+	base, err = l.LastScanBase(ctx, "", "findbugs")
+	require.NoError(t, err)
+	assert.Equal(t, ScanBase{FullAt: full}, base, "a finished run whose commit is unknown leaves no commit, so the next run is full")
 }
 
 // A run record written before scoped runs existed opens, keeps its start time,
@@ -262,6 +271,6 @@ func TestScanBase_errors(t *testing.T) {
 	require.Error(t, err)
 	_, _, err = l.PendingScanBase(ctx, "", "findbugs")
 	require.Error(t, err)
-	require.Error(t, l.RecordPendingScanBase(ctx, "", "findbugs", "aaa", true, time.Now()))
-	require.Error(t, l.SettleScanBase(ctx, "", "findbugs", true))
+	require.Error(t, l.RecordPendingScanBase(ctx, "", "findbugs", true, time.Now()))
+	require.Error(t, l.SettleScanBase(ctx, "", "findbugs", true, "aaa"))
 }

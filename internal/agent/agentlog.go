@@ -81,6 +81,11 @@ type LaunchRecord struct {
 	// Retention persisted it so the sweep can detach a kept worktree instead of
 	// passing the worktree as both operands (a no-op that leaked the tree).
 	RepoDir string `json:"repo_dir,omitempty"`
+	// StartCommit is the commit checked out in the run's worktree when this
+	// execution started; empty outside a git worktree. It is what the run
+	// actually read, which the project checkout's HEAD need not be: the
+	// worktree starts at origin's freshly fetched tip.
+	StartCommit string `json:"start_commit,omitempty"`
 }
 
 // The two dispositions a container ends in. A disposition is what happened to

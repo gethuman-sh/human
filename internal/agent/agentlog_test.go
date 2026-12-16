@@ -73,6 +73,41 @@ func TestExecClaudeDetached_WritesLaunchRecord(t *testing.T) {
 	}
 }
 
+// A run in a worktree records the commit it started on, read from the
+// worktree itself; a run without one records none.
+func TestExecClaudeDetached_RecordsStartCommit(t *testing.T) {
+	withLogRoot(t)
+	prev := gitrepo.RevParse
+	var asked string
+	gitrepo.RevParse = func(_ context.Context, dir, rev string) (string, error) {
+		asked = dir + "@" + rev
+		return "0123456789abcdef0123456789abcdef01234567", nil
+	}
+	t.Cleanup(func() { gitrepo.RevParse = prev })
+	mgr := &Manager{Docker: &mockDockerClient{}}
+	t.Cleanup(mgr.teeWG.Wait)
+
+	exe, err := mgr.execClaudeDetached(context.Background(), "cid", "vscode", "/wt/run", "/repo", StartOpts{Name: "a", Prompt: "P"})
+	if err != nil {
+		t.Fatalf("execClaudeDetached: %v", err)
+	}
+	if asked != "/wt/run@HEAD" {
+		t.Fatalf("read %q, want the worktree's HEAD", asked)
+	}
+	if exe.Launch.StartCommit != "0123456789abcdef0123456789abcdef01234567" {
+		t.Fatalf("start_commit = %q", exe.Launch.StartCommit)
+	}
+
+	asked = ""
+	exe, err = mgr.execClaudeDetached(context.Background(), "cid", "vscode", "", "", StartOpts{Name: "b", Prompt: "P"})
+	if err != nil {
+		t.Fatalf("execClaudeDetached: %v", err)
+	}
+	if asked != "" || exe.Launch.StartCommit != "" {
+		t.Fatalf("a run outside a worktree read %q and recorded %q", asked, exe.Launch.StartCommit)
+	}
+}
+
 // teeMock emits a stdout and a stderr frame so the tee demux can be observed.
 type teeMock struct {
 	mockDockerClient
