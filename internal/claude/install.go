@@ -184,8 +184,17 @@ var refactorerAgentContent []byte
 //go:embed embed/gardening-survey-agent.md
 var gardeningSurveyAgentContent []byte
 
-//go:embed embed/gardening-structure-agent.md
-var gardeningStructureAgentContent []byte
+//go:embed embed/gardening-architecture-agent.md
+var gardeningArchitectureAgentContent []byte
+
+//go:embed embed/gardening-domain-agent.md
+var gardeningDomainAgentContent []byte
+
+//go:embed embed/gardening-maintainability-agent.md
+var gardeningMaintainabilityAgentContent []byte
+
+//go:embed embed/gardening-performance-agent.md
+var gardeningPerformanceAgentContent []byte
 
 //go:embed embed/gardening-duplication-agent.md
 var gardeningDuplicationAgentContent []byte
@@ -338,7 +347,10 @@ func Install(w io.Writer, fw FileWriter, personal bool) error {
 		{content: sprintSkillContent, relPath: filepath.Join("skills", "human-sprint", "SKILL.md")},
 		{content: gardeningSkillContent, relPath: filepath.Join("skills", "human-gardening", "SKILL.md")},
 		{content: gardeningSurveyAgentContent, relPath: filepath.Join("agents", "gardening-survey.md")},
-		{content: gardeningStructureAgentContent, relPath: filepath.Join("agents", "gardening-structure.md")},
+		{content: gardeningArchitectureAgentContent, relPath: filepath.Join("agents", "gardening-architecture.md")},
+		{content: gardeningDomainAgentContent, relPath: filepath.Join("agents", "gardening-domain.md")},
+		{content: gardeningMaintainabilityAgentContent, relPath: filepath.Join("agents", "gardening-maintainability.md")},
+		{content: gardeningPerformanceAgentContent, relPath: filepath.Join("agents", "gardening-performance.md")},
 		{content: gardeningDuplicationAgentContent, relPath: filepath.Join("agents", "gardening-duplication.md")},
 		{content: gardeningComplexityAgentContent, relPath: filepath.Join("agents", "gardening-complexity.md")},
 		{content: gardeningHygieneAgentContent, relPath: filepath.Join("agents", "gardening-hygiene.md")},

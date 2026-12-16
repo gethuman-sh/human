@@ -24,7 +24,7 @@ How to detect:
 
 ### Test health
 
-Tests that don't actually test anything give false confidence. Tests that are too large are hard to maintain.
+Tests that don't actually test anything give false confidence. Tests that are too large are hard to maintain. Code with no tests at all is the maintainability agent's to report; you judge the tests that exist.
 
 How to detect:
 - **Empty tests**: Test functions with only `t.Skip()`, no assertions, or only `t.Log()` calls

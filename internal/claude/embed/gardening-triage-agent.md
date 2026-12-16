@@ -25,13 +25,13 @@ The candidates file is a sequence of blocks, one per finding:
 <body markdown: impact, confidence, evidence, reasoning, suggested fix -- whatever the reporting agent provided>
 ```
 
-Candidate IDs (`C-NNN`) are allocated in report order across all four analysis agents; the category tells you which analysis domain a finding came from.
+Candidate IDs (`C-NNN`) are allocated in report order across all the analysis agents; the category tells you which analysis domain a finding came from.
 
 ### 2. Validate each finding
 
 For every finding in every report:
 
-1. **Re-read the actual code** at the cited file and line number. This is mandatory -- never trust the evidence block alone.
+1. **Re-read the actual code** at the cited file and line number, and at every location a finding lists. This is mandatory -- never trust the evidence block alone. Domain, architecture and maintainability findings make claims across files ("the same concept in five places", "this area uses a second style", "every change touches nine files"): check each claimed location and count the styles or places yourself. Such claims are often false on inspection: two "duplicates" turn out to be different concepts, a "missing" type already exists one package over, or an import rule makes the suggested owner impossible. A claim you cannot confirm everywhere is a false positive, or a smaller finding.
 2. **Verify the line numbers** match the cited code. Analysis agents sometimes cite stale line numbers.
 3. **Check context**: Is the "issue" intentional and explained by a nearby comment? Is it a known trade-off documented in CLAUDE.md or README?
 4. **Check for recent fixes**: Use `git log --oneline -5 <file>` to see if the issue was recently addressed.
@@ -86,14 +86,42 @@ Assign A-F grades for each dimension:
 | **F** | Systemic problems across the dimension |
 
 Dimensions:
+- **Domain Model**: Does each domain concept have one owner? Are the concepts the code uses named?
+- **Architecture**: Are the declared rules followed? Is each recurring concern solved in one style?
 - **Package Boundaries**: How well-defined are package responsibilities? Are types in the right packages?
 - **Duplication**: How much structural duplication exists? Is change amplification low?
 - **Complexity**: Are functions and files reasonably sized? Is nesting manageable?
 - **Test Health**: Are tests meaningful? Do they cover error paths? Are they maintainable?
 - **Naming**: Are conventions consistent within and across packages?
 - **Dependencies**: Are dependencies well-managed? Is coupling appropriate?
+- **Maintainability**: Are risky areas tested? Does a small change of meaning stay small?
+- **Performance**: Is the work done proportional to the result, and bounded?
 
-### 7. Write final report
+### 7. Give each finding its identity and fix kind
+
+The scheduled run files one ticket per finding and uses the **Identity** line to recognise the finding on the next run, so it must name the problem, not where a line of it happens to sit. Lines move with every edit; the identity must not.
+
+| Category | Identity |
+|----------|----------|
+| Duplicated domain concept, Missing domain concept, Ambiguous domain term | `<concept>::<category>` |
+| Imbalanced domain type | `<type>::<category>` |
+| Uneven architecture | `<concern>::<area>::uneven architecture` |
+| Rule violation | `<rule, in a few words>::<area>::rule violation` |
+| Untested risky area, Fragile module | `<package>::<category>` |
+| Change amplification | `<concept>::change amplification` |
+| everything else | `<file path>::<symbol>::<category>` |
+
+Write the concept, concern, rule and area in plain lower-case words the next run would choose again (`tracker kind`, `error wrapping`, `internal/jira`), never a candidate ID or a line number.
+
+The **Fix kind** tells the fix run which proof the change must pass:
+
+- **tests-only**: an untested risky area. The fix adds tests and changes no production code.
+- **performance**: a performance finding. The fix lands only behind a benchmark that improves.
+- **refactor**: everything else. The fix lands behind tests pinning today's behavior.
+
+Order the report so that, within each impact level, the findings a scheduled run should file first come first: the ones that unblock others, then the ones with the most measured cost.
+
+### 8. Write final report
 
 Get the timestamped report path:
 ```bash
@@ -102,7 +130,7 @@ REPORT=$(human pipeline report gardening)
 
 Write the final report to `$REPORT` using the format below.
 
-### 8. Clean up intermediate files
+### 9. Clean up intermediate files
 
 ```bash
 human pipeline cleanup gardening
@@ -152,6 +180,8 @@ This removes ALL intermediate dot-files (the survey, the candidates file, pipeli
   4. Verify: run the project's tests then its lean lint — detect what the project provides the way `human-done` does (a `Makefile` `test`/`lint` target, else `npm test`/`go test ./...`/`pytest`/`cargo test` and the matching lint); note it if none is found.
 - **Effort**: small / medium / large
 - **Independent**: yes / no (depends on finding #N)
+- **Identity**: <the finding's stable identity, see "Finding identity">
+- **Fix kind**: refactor / tests-only / performance
 
 ## Area Summaries
 

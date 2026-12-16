@@ -72,6 +72,7 @@ var everyProjectGateFixers = []string{
 	"human-deploy-fixer-agent.md",
 	"human-gardening-skill.md",
 	"gardening-triage-agent.md",
+	"gardening-survey-agent.md",
 	"deps-recon-agent.md",
 	"deps-upgrader-agent.md",
 	"human-refactorer-agent.md",
@@ -357,7 +358,10 @@ func TestInstall_CreatesNewFiles(t *testing.T) {
 	sprintSkillPath := filepath.Join(".claude", "skills", "human-sprint", "SKILL.md")
 	gardeningSkillPath := filepath.Join(".claude", "skills", "human-gardening", "SKILL.md")
 	gardeningSurveyAgentPath := filepath.Join(".claude", "agents", "gardening-survey.md")
-	gardeningStructureAgentPath := filepath.Join(".claude", "agents", "gardening-structure.md")
+	gardeningArchitectureAgentPath := filepath.Join(".claude", "agents", "gardening-architecture.md")
+	gardeningDomainAgentPath := filepath.Join(".claude", "agents", "gardening-domain.md")
+	gardeningMaintainabilityAgentPath := filepath.Join(".claude", "agents", "gardening-maintainability.md")
+	gardeningPerformanceAgentPath := filepath.Join(".claude", "agents", "gardening-performance.md")
 	gardeningDuplicationAgentPath := filepath.Join(".claude", "agents", "gardening-duplication.md")
 	gardeningComplexityAgentPath := filepath.Join(".claude", "agents", "gardening-complexity.md")
 	gardeningHygieneAgentPath := filepath.Join(".claude", "agents", "gardening-hygiene.md")
@@ -421,7 +425,10 @@ func TestInstall_CreatesNewFiles(t *testing.T) {
 	assert.Equal(t, expanded(t, sprintSkillContent), string(fw.files[sprintSkillPath]))
 	assert.Equal(t, expanded(t, gardeningSkillContent), string(fw.files[gardeningSkillPath]))
 	assert.Equal(t, expanded(t, gardeningSurveyAgentContent), string(fw.files[gardeningSurveyAgentPath]))
-	assert.Equal(t, expanded(t, gardeningStructureAgentContent), string(fw.files[gardeningStructureAgentPath]))
+	assert.Equal(t, expanded(t, gardeningArchitectureAgentContent), string(fw.files[gardeningArchitectureAgentPath]))
+	assert.Equal(t, expanded(t, gardeningDomainAgentContent), string(fw.files[gardeningDomainAgentPath]))
+	assert.Equal(t, expanded(t, gardeningMaintainabilityAgentContent), string(fw.files[gardeningMaintainabilityAgentPath]))
+	assert.Equal(t, expanded(t, gardeningPerformanceAgentContent), string(fw.files[gardeningPerformanceAgentPath]))
 	assert.Equal(t, expanded(t, gardeningDuplicationAgentContent), string(fw.files[gardeningDuplicationAgentPath]))
 	assert.Equal(t, expanded(t, gardeningComplexityAgentContent), string(fw.files[gardeningComplexityAgentPath]))
 	assert.Equal(t, expanded(t, gardeningHygieneAgentContent), string(fw.files[gardeningHygieneAgentPath]))

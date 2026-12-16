@@ -5,7 +5,7 @@ description: Analyze codebase health and suggest refactorings using a multi-agen
 
 # Codebase Health Gardening
 
-Analyze this codebase for structural debt, duplication, complexity hotspots, and hygiene issues using a 4-phase agent pipeline: survey, deep analysis, triage, and optional fix.
+Analyze this codebase's hygiene: its domain model, the coherence of its architecture, duplication, complexity, conventions, how costly it is to change, and performance debt. The pipeline has four phases: survey, deep analysis, triage, and optional fix.
 
 ## Modes
 
@@ -32,21 +32,27 @@ Wait for the survey agent to finish before proceeding.
 
 ## Phase 2: Deep Analysis (parallel)
 
-Launch all 4 analysis agents **in a single message** so they run in parallel:
+Launch all 7 analysis agents **in a single message** so they run in parallel:
 
 ```
-Task(subagent_type="gardening-structure", model="sonnet", prompt="Read the survey report at .human/gardening/.gardening-survey.md, then analyze the codebase for architectural imbalances, misplaced types, and leaky abstractions. Report each finding with `human pipeline append gardening`")
+Task(subagent_type="gardening-architecture", model="sonnet", prompt="Read the survey report at .human/gardening/.gardening-survey.md, then analyze the codebase's architecture: violations of its declared rules, recurring concerns solved in different styles in different areas, boundary violations, leaky abstractions, god packages and missing abstractions. Report each finding with `human pipeline append gardening`")
+
+Task(subagent_type="gardening-domain", model="sonnet", prompt="Read the survey report at .human/gardening/.gardening-survey.md, then analyze the codebase's domain model for imbalanced domain types, duplicated domain concepts, missing domain concepts and ambiguous domain terms. Report each finding with `human pipeline append gardening`")
 
 Task(subagent_type="gardening-duplication", model="sonnet", prompt="Read the survey report at .human/gardening/.gardening-survey.md, then analyze the codebase for structural clones, repeated patterns, and extractable utilities. Report each finding with `human pipeline append gardening`")
 
 Task(subagent_type="gardening-complexity", model="sonnet", prompt="Read the survey report at .human/gardening/.gardening-survey.md, then analyze the codebase for long functions, deep nesting, cyclomatic complexity, and dead code. Report each finding with `human pipeline append gardening`")
 
 Task(subagent_type="gardening-hygiene", model="sonnet", prompt="Read the survey report at .human/gardening/.gardening-survey.md, then analyze the codebase for naming inconsistencies, test health issues, dependency problems, and convention violations. Report each finding with `human pipeline append gardening`")
+
+Task(subagent_type="gardening-maintainability", model="sonnet", prompt="Read the survey report at .human/gardening/.gardening-survey.md, then analyze how costly the codebase is to change: untested risky areas, fragile modules, and small changes of meaning that touch many places. Report each finding with `human pipeline append gardening`")
+
+Task(subagent_type="gardening-performance", model="sonnet", prompt="Read the survey report at .human/gardening/.gardening-survey.md, then analyze the codebase for performance debt: N+1 calls, remote calls in loops, missing limits, unbounded growth, blocking on hot paths and over-eager polling. Report each finding with `human pipeline append gardening`")
 ```
 
 The append command writes all findings into the shared candidates file race-free, so the agents can run in parallel without coordinating.
 
-Wait for all 4 agents to finish before proceeding.
+Wait for all 7 agents to finish before proceeding.
 
 ## Phase 3: Triage
 
@@ -89,15 +95,17 @@ Read the final gardening report. File a ticket for each finding that is:
 - **Confidence** `certain` or `likely`. A `possible` finding is a guess, and a refactoring nobody is sure is needed is churn.
 - **Independent** `yes`. A finding that depends on another waits: once the one it depends on has shipped, a later run reports it as independent.
 
+Take them in report order, which puts the highest impact first, and file **at most 10 new tickets per run**. A skipped filing (see below) does not count toward the ten. Every ticket becomes a fix run, a review and a pull request, so a run that files forty tickets buys a backlog nobody can absorb; the findings left over this time come back next time, and the ledger keeps them from being filed twice.
+
 ```bash
 human bug create "<finding title>" \
-  --scan gardening --finding "<file path>::<symbol>::<category>" \
-  --description "<the finding's entry from the report: file, symbol, category, impact, evidence, why it matters, fix plan, effort>"
+  --scan gardening --finding "<the finding's Identity line from the report>" \
+  --description "<the finding's entry from the report: file, symbol, category, impact, evidence, why it matters, fix plan, effort, fix kind>"
 ```
 
-The finding identity is the file path, the **Symbol** and the **Category** from the report, never a line number: lines move with every edit above them, and a moved line would file the same finding again. While a finding's ticket is open, or after it was closed without a shipped fix, the command prints `skipped: open` or `skipped: declined` with the earlier ticket's key and files nothing. That is the expected outcome on a repeat run, not an error. If the fix shipped and the finding is back, it is filed as a regression of the earlier ticket.
+Use the **Identity** line verbatim: the triage chose it so it names the problem, never a line number, which moves with every edit above it and would file the same finding again. While a finding's ticket is open, or after it was closed without a shipped fix, the command prints `skipped: open` or `skipped: declined` with the earlier ticket's key and files nothing. That is the expected outcome on a repeat run, not an error. If the fix shipped and the finding is back, it is filed as a regression of the earlier ticket.
 
-Report how many tickets were filed and how many skipped, with their keys.
+Report how many tickets were filed and how many skipped, with their keys, and how many qualifying findings were left for the next run by the cap.
 
 ## After completion
 
