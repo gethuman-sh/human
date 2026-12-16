@@ -6,19 +6,26 @@ import (
 	"strings"
 
 	"github.com/gethuman-sh/human/errors"
+	"github.com/gethuman-sh/human/internal/findings"
 )
 
 // BugCreateRequest is the bug-create wire payload: the Bugs pane's + dialog —
-// a title and a free-text description.
+// a title and a free-text description. A scan filing a finding also names the
+// scan and the finding's identity, so a repeat run files nothing new.
 type BugCreateRequest struct {
 	Title       string `json:"title"`
 	Description string `json:"description,omitempty"`
+	Scan        string `json:"scan,omitempty"`
+	Finding     string `json:"finding,omitempty"`
 }
 
-// BugCreateResponse reports the created bug ticket.
+// BugCreateResponse reports the created bug ticket. When Skipped is set nothing
+// was filed and Key names the earlier ticket that already carries the finding.
 type BugCreateResponse struct {
-	Key string `json:"key"`
-	URL string `json:"url,omitempty"`
+	Key          string `json:"key"`
+	URL          string `json:"url,omitempty"`
+	Skipped      string `json:"skipped,omitempty"`
+	RegressionOf string `json:"regression_of,omitempty"`
 }
 
 // ValidateBugCreate rejects a request no tracker could accept. Trimming lives
@@ -27,7 +34,20 @@ func ValidateBugCreate(req BugCreateRequest) error {
 	if strings.TrimSpace(req.Title) == "" {
 		return errors.WithDetails("bug title must not be empty")
 	}
-	return nil
+	return validateFindingOrigin(req.Scan, req.Finding)
+}
+
+// validateFindingOrigin requires the scan and the finding identity together:
+// an identity without a scan has no namespace, and a scan without an identity
+// has nothing to deduplicate on.
+func validateFindingOrigin(scan, finding string) error {
+	if scan == "" && finding == "" {
+		return nil
+	}
+	if scan == "" || strings.TrimSpace(finding) == "" {
+		return errors.WithDetails("a scan finding needs both the scan name and the finding identity", "scan", scan)
+	}
+	return findings.ValidateScan(scan)
 }
 
 // handleBugCreate files a defect ticket on the PM tracker. One JSON arg,

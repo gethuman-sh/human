@@ -51,6 +51,8 @@ func TestDaemonPostedMarkersSatisfyTheirContract(t *testing.T) {
 		markerType string
 		body       string
 	}{
+		{MarkerFinding, markerBody(FindingMarker("findbugs", "0123456789abcdef", ""))},
+		{MarkerFinding, markerBody(FindingMarker("findbugs", "0123456789abcdef", "SC-1"))},
 		{MarkerDeployed, DeployedBody("https://example/pr/7")},
 		{MarkerDeployed, markerBody(marker.Marker{
 			Type:   MarkerDeployed,

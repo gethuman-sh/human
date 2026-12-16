@@ -452,6 +452,7 @@ const LateResultReconciledHeader = "[human:" + MarkerLateResultReconciled + "]"
 // new daemon marker from shipping without anyone checking it against the
 // protocol's own validator.
 var daemonMarkerTypes = []string{
+	MarkerFinding,
 	MarkerDeployed,
 	MarkerDeployFailed,
 	MarkerNeedsPlanning,

@@ -52,8 +52,12 @@ Task(subagent_type="deps-upgrader", model="opus", prompt="Read the recon report 
 Read the final report. Each upgrade under **Refused** that the upgrader could not migrate is real work: a breaking change the project's code has to absorb. When the daemon is reachable (`human ping` succeeds), file each one so the fix pipeline takes it on:
 
 ```bash
-human bug create "Upgrade <name> to <version> breaks the gate" --description "<the report's entry: from/to versions, the gate command, the failing output tail, what migration was tried>"
+human bug create "Upgrade <name> to <version> breaks the gate" \
+  --scan deps --finding "<manager ID>::<package name>" \
+  --description "<the report's entry: from/to versions, the gate command, the failing output tail, what migration was tried>"
 ```
+
+The finding identity is the manager and the package, without the version, so a refusal is filed once: while its ticket is open, or after it was closed without a fix, a later run files nothing new and the command prints `skipped: open` or `skipped: declined` with the earlier ticket's key. That is the expected outcome on a repeat run, not an error.
 
 The ticket names versions and the gate failure, never advisories, and never says the old version is vulnerable. Trackers are often public, and "<package> <version> is vulnerable and still unpatched here" tells a reader what to attack. When the daemon is not reachable, list the refusals for the user instead.
 

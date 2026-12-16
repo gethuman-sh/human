@@ -44,6 +44,7 @@ import (
 	"github.com/gethuman-sh/human/internal/daemon"
 	"github.com/gethuman-sh/human/internal/devcontainer"
 	"github.com/gethuman-sh/human/internal/dispatch"
+	"github.com/gethuman-sh/human/internal/findings"
 	"github.com/gethuman-sh/human/internal/forge"
 	"github.com/gethuman-sh/human/internal/gitrepo"
 	"github.com/gethuman-sh/human/internal/ideadraft"
@@ -4524,31 +4525,35 @@ func bugCreatorFunc(reg *daemon.ProjectRegistry, resolver *vault.Resolver, relat
 		if err != nil {
 			return daemon.BugCreateResponse{}, err
 		}
-		creator, project, err := resolvePMCreator(entry.Dir, entry.EnvLookup(), resolver)
+		provider, project, err := resolvePMProvider(entry.Dir, entry.EnvLookup(), resolver)
 		if err != nil {
 			return daemon.BugCreateResponse{}, err
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		created, err := creator.CreateIssue(ctx, &tracker.Issue{
-			Project:     project,
-			Title:       req.Title,
-			Description: req.Description,
-			Type:        "Bug",
-		})
-		if err != nil {
-			return daemon.BugCreateResponse{}, errors.WrapWithDetails(err, "creating bug ticket", "project", project)
+		create := func(ctx context.Context, title, description string) (*tracker.Issue, error) {
+			created, err := provider.CreateIssue(ctx, &tracker.Issue{
+				Project:     project,
+				Title:       title,
+				Description: description,
+				Type:        "Bug",
+			})
+			if err != nil {
+				return nil, errors.WrapWithDetails(err, "creating bug ticket", "project", project)
+			}
+			_, _ = tracker.AssignToCurrentUserBestEffort(ctx, provider, created.Key)
+			return created, nil
 		}
-		// A filed bug is owned by whoever filed it (SC-3345), best-effort so a
-		// failed claim never turns a created ticket into a failed filing.
-		_, _ = tracker.AssignToCurrentUserBestEffort(ctx, creator, created.Key)
-		// Filing returns immediately; the related-work record lands shortly after.
-		// Fire-and-forget on a background context so a slow container start never
-		// delays the caller. Only the interactive filing paths (the board Bugs pane
-		// and `human bug create`) reach this closure — the findbugs/security sweeps
-		// file with the raw provider create command and are excluded by
-		// construction, satisfying "no automatic runs for sweep-filed bugs"
-		// (SC-2405). A nil launcher (relate disabled) simply skips the triage.
+		if req.Scan != "" {
+			// A scan files many findings at once and its own triage already
+			// deduplicated them, so the per-bug related-work agent is not
+			// launched: one container per finding would be the cost.
+			return fileScanFinding(ctx, reg, entry, provider, create, req)
+		}
+		created, err := create(ctx, req.Title, req.Description)
+		if err != nil {
+			return daemon.BugCreateResponse{}, err
+		}
 		if relate != nil {
 			go func(key, title string) {
 				_ = relate(daemon.RelateRequest{PMKey: key, PMTitle: title})
@@ -4556,6 +4561,35 @@ func bugCreatorFunc(reg *daemon.ProjectRegistry, resolver *vault.Resolver, relat
 		}
 		return daemon.BugCreateResponse{Key: created.Key, URL: created.URL}, nil
 	}
+}
+
+// fileScanFinding files a scan's finding through the findings ledger. The
+// ledger is opened per filing, like the agent state store, so the daemon holds
+// no extra handle between scans.
+func fileScanFinding(ctx context.Context, reg *daemon.ProjectRegistry, entry daemon.ProjectEntry, provider tracker.Provider,
+	create func(context.Context, string, string) (*tracker.Issue, error), req daemon.BugCreateRequest) (daemon.BugCreateResponse, error) {
+	ledger, err := findings.Open(findings.DefaultDBPath())
+	if err != nil {
+		return daemon.BugCreateResponse{}, err
+	}
+	defer func() { _ = ledger.Close() }()
+	return daemon.FileFinding(ctx, daemon.FindingDeps{
+		Ledger:    ledger,
+		Project:   ledgerProject(reg, entry),
+		Getter:    provider,
+		Commenter: provider,
+		Create:    create,
+	}, req)
+}
+
+// ledgerProject namespaces the findings ledger the way agent state is
+// namespaced: one registered project is the default project "", so a second
+// registration later does not orphan the first project's rows.
+func ledgerProject(reg *daemon.ProjectRegistry, entry daemon.ProjectEntry) string {
+	if reg == nil || len(reg.Entries()) < 2 {
+		return ""
+	}
+	return entry.Name
 }
 
 // securityCreatorFunc builds the daemon's SecurityCreator closure: it files a
@@ -5146,6 +5180,12 @@ func containerAuthRefusedFunc(reg *daemon.ProjectRegistry, refusals *claudeAuthR
 // resolvePMCreator resolves the PM-role tracker.Creator and its first
 // configured project. Role-based, never key-prefix — mirrors resolvePMCommenter.
 func resolvePMCreator(dir string, lookup config.EnvLookup, resolver *vault.Resolver) (tracker.Creator, string, error) {
+	return resolvePMProvider(dir, lookup, resolver)
+}
+
+// resolvePMProvider is resolvePMCreator for a caller that also reads back what
+// it filed: the scan filer looks up the ticket an earlier run recorded.
+func resolvePMProvider(dir string, lookup config.EnvLookup, resolver *vault.Resolver) (tracker.Provider, string, error) {
 	instances, err := cmdutil.LoadAllInstancesWithResolver(dir, lookup, resolver)
 	if err != nil {
 		return nil, "", err
@@ -5153,11 +5193,7 @@ func resolvePMCreator(dir string, lookup config.EnvLookup, resolver *vault.Resol
 	pm := tracker.ResolveTopology(instances).PM
 	if pm != nil {
 		inst := *pm
-		// tracker.Provider embeds Creator, so this assertion cannot fail
-		// today; kept for symmetry with resolvePMCommenter and as a guard
-		// should the Provider interface ever be split.
-		c, ok := inst.Provider.(tracker.Creator)
-		if !ok {
+		if inst.Provider == nil {
 			return nil, "", errNoPMTracker(dir)
 		}
 		target := inst.FilingTarget()
@@ -5169,7 +5205,7 @@ func resolvePMCreator(dir string, lookup config.EnvLookup, resolver *vault.Resol
 				"PM tracker has no filing target — set create_in (or projects) in .humanconfig so new tickets land on the board",
 				"tracker", inst.Name, "dir", dir)
 		}
-		return c, target, nil
+		return inst.Provider, target, nil
 	}
 	return nil, "", errors.WithDetails("no PM-role tracker configured", "dir", dir)
 }

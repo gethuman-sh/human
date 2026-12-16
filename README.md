@@ -161,6 +161,7 @@ human jira issue edit KAN-1 --title "New title"
 human jira issue comment add KAN-1 "Shipped"
 
 human bug create "Login button does nothing on Safari"       # file a bug auto-scoped to the configured PM group (bug-typed; needs the daemon)
+human bug create "Lost update on save" --scan findbugs --finding "store/save.go::Store.Save::concurrency"  # a scan finding: filed once, skipped while its ticket is open or after it was declined
 human security create "Auth token leaks in error logs"       # file a security ticket on the configured PM group (needs the daemon)
 
 human pr create --head fix-login --title "Fix login" --body "Closes #42"  # open a PR; forge + repo derived from the git origin remote

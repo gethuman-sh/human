@@ -190,3 +190,47 @@ func TestRunSecurityCreate_emptyTitle(t *testing.T) {
 	assert.Contains(t, err.Error(), "security ticket title must not be empty")
 	assert.Empty(t, out.String())
 }
+
+func TestBuildBugCmd_findingFlags(t *testing.T) {
+	sub, _, err := BuildBugCmd().Find([]string{"create"})
+	require.NoError(t, err)
+	assert.NotNil(t, sub.Flags().Lookup("scan"))
+	assert.NotNil(t, sub.Flags().Lookup("finding"))
+}
+
+func TestRunBugCreateRequest_findingOutcomes(t *testing.T) {
+	token := "tok"
+	var got daemon.BugCreateRequest
+	var reply daemon.BugCreateResponse
+	addr := startTestDaemon(t, token,
+		func(req daemon.BugCreateRequest) (daemon.BugCreateResponse, error) {
+			got = req
+			return reply, nil
+		}, nil)
+	pointEnvAtDaemon(t, addr, token)
+	req := daemon.BugCreateRequest{Title: "t", Scan: "findbugs", Finding: "a.go::F::logic"}
+
+	for _, tc := range []struct {
+		reply daemon.BugCreateResponse
+		want  string
+	}{
+		{daemon.BugCreateResponse{Key: "SC-1", URL: "u"}, "SC-1\tu\n"},
+		{daemon.BugCreateResponse{Key: "SC-1", URL: "u", Skipped: daemon.SkippedOpen}, "SC-1\tu\tskipped: open\n"},
+		{daemon.BugCreateResponse{Key: "SC-2", URL: "u", RegressionOf: "SC-1"}, "SC-2\tu\tregression of SC-1\n"},
+	} {
+		reply = tc.reply
+		var out bytes.Buffer
+		require.NoError(t, RunBugCreateRequest(&out, req))
+		assert.Equal(t, tc.want, out.String())
+		assert.Equal(t, "findbugs", got.Scan)
+		assert.Equal(t, "a.go::F::logic", got.Finding)
+	}
+}
+
+// A scan with no identity is rejected before the daemon is asked: there would
+// be nothing to deduplicate on.
+func TestRunBugCreateRequest_scanNeedsFinding(t *testing.T) {
+	var out bytes.Buffer
+	err := RunBugCreateRequest(&out, daemon.BugCreateRequest{Title: "t", Scan: "findbugs"})
+	require.Error(t, err)
+}

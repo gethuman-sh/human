@@ -68,6 +68,7 @@ Write the final report to `$REPORT`:
 
 ### 1. <Title>
 - **File**: path/to/file.go:42
+- **Symbol**: <the function, method or type that contains the defect, as the language names it; `-` for file-level code>
 - **Category**: <category>
 - **Confidence**: certain / likely / possible
 - **Description**: <clear description of the bug>

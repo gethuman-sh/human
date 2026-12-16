@@ -312,6 +312,11 @@ var specs = map[string]spec{
 	// trace. Not a stage transition (see ShippedPartialHeader): it decorates the
 	// card, never moves it.
 	"shipped-partial": {required: []string{"follow-on", "deferred"}},
+	// Provenance of a scan-filed ticket: which scan filed it and the
+	// fingerprint of the finding, so a later run recognises its own work.
+	// regression-of names the fixed ticket when the finding came back. It
+	// records content and moves nothing.
+	"finding": {required: []string{"scan", "fingerprint"}, optional: []string{"regression-of"}},
 }
 
 // KnownTypes lists the marker types with a validation contract, sorted.

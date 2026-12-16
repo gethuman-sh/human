@@ -97,18 +97,27 @@ Every finding that survived triage becomes a bug ticket so it appears in the
 Bugs pane for triage or an autonomous fix run. Do this only for findings the
 triage report kept (never for the excluded false positives).
 
-1. Resolve the PM tracker and project:
+This scan may run every day. The daemon remembers which ticket carries each
+finding, keyed by the finding's **identity**, so a finding is filed once: while
+its ticket is open, or after it was closed without a shipped fix, nothing new is
+filed; if its fix shipped and the finding is back, it is filed again as a
+regression. That only works if the identity is the same on every run:
 
-    ```bash
-    human tracker topology
-    ```
+    <file path>::<enclosing symbol>::<category>
 
-   Read `pm.type` (the tracker) and `pm.project` (the project). The board runs a
-   single project, so `pm.project` is unambiguous.
+- **file path**: repository-relative, as in the report.
+- **enclosing symbol**: the function, method or type that contains the defect,
+  as the language names it (`Store.Save`, `parseConfig`, `UserController#update`).
+  For a defect at file level (a package variable, a config key), use `-`.
+- **category**: the report's category, in lower case (`logic`, `error-handling`,
+  `concurrency`, `api-security`).
 
-2. Read the final report written by triage (the path from `human pipeline report bugs`).
+Never put a line number or the title's wording into the identity: both change
+between runs while the defect stays the same.
 
-3. For EACH finding in the report, in report order (Critical → High → Medium →
+1. Read the final report written by triage (the path from `human pipeline report bugs`).
+
+2. For EACH finding in the report, in report order (Critical → High → Medium →
    Low; the report is already ranked by severity and confidence), file one bug
    ticket.
 
@@ -121,11 +130,12 @@ triage report kept (never for the excluded false positives).
    fixer choose how.
 
     ```bash
-    human <pm.type> issue create --type Bug --project=<pm.project> \
-      "<finding title>" \
+    human bug create "<finding title>" \
+      --scan findbugs \
+      --finding "<file path>::<enclosing symbol>::<category>" \
       --description "$(cat <<'BUG_EOF'
     **Severity**: <severity> · **Confidence**: <confidence>
-    **Observed at** (as of the scan; may have moved — a pointer, not a spec): <file>:<line> (<category>)
+    **Observed at** (as of the scan; may have moved — a pointer, not a spec): <file>:<line> in <symbol> (<category>)
 
     <description>
 
@@ -148,10 +158,22 @@ triage report kept (never for the excluded false positives).
    Emit the `**Required approach**` line only when a specific approach is
    genuinely mandatory (state the reason); omit it entirely otherwise.
 
-   `--type Bug` maps to the tracker's native defect marker, so each ticket lands
-   in the Bugs pane exactly like a hand-filed bug.
+   `human bug create` files on the configured PM group with the tracker's native
+   defect type, so each ticket lands in the Bugs pane exactly like a hand-filed
+   bug. It prints one tab-separated line:
 
-4. If the report contains **zero** surviving findings, file nothing — the pane's
+   - `<key>  <url>`: filed.
+   - `<key>  <url>  regression of <old key>`: filed; the earlier fix did not hold.
+   - `<key>  <url>  skipped: open` or `skipped: declined`: nothing filed;
+     `<key>` is the earlier ticket that already covers this finding. This is the
+     expected outcome on a repeat run, not an error.
+
+   If the command fails, for example because no daemon is reachable, file nothing
+   more and report the findings that were not filed. Do not fall back to creating
+   tickets another way: without the daemon's record of what was filed, every
+   repeat run would file the same findings again.
+
+3. If the report contains **zero** surviving findings, file nothing — the pane's
    "No open bugs" state is the correct "nothing found" outcome.
 
 ## Phase 6: Clean up
