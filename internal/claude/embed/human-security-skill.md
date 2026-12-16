@@ -7,6 +7,20 @@ description: Scan the codebase for security vulnerabilities using an iterative m
 
 Scan this codebase for security vulnerabilities using an iterative agent pipeline: attack surface mapping once, then repeated specialized scanning passes that accumulate candidate findings, followed by exploitation analysis and triage when no new findings emerge.
 
+## Scope
+
+A scheduled run may be scoped: its arguments carry `--since <sha>`, the commit the previous run started on. Without `--since`, the run sweeps the whole codebase, as does every run started by hand.
+
+For a scoped run, list what changed:
+
+```bash
+git merge-base --is-ancestor <sha> HEAD && git diff --name-only <sha> HEAD
+```
+
+- If the command fails, the commit is unknown here or not in this branch's history: sweep the whole codebase, and say in the report that the scope could not be computed. A scope you cannot compute is not an empty scope.
+- If it lists no source file (only docs, or nothing), there is nothing new to look at. Do not initialise the pipeline; report that nothing changed since `<sha>` and stop.
+- Otherwise the changed source files are this run's **scope**. A vulnerability enters with a changed line, or with a changed path that now reaches old code, so the run reads the changed files and what calls them or is called from them. A run that misses code nobody changed loses nothing: the periodic full sweep reads it.
+
 ## Phase 1: Attack Surface Mapping
 
 Initialize the pipeline (creates `.human/security/` and prints the candidates/state paths), then run the surface mapper:
@@ -18,6 +32,8 @@ human pipeline init security
 ```
 Task(subagent_type="security-surface", model="opus", prompt="Map the attack surface of this codebase. Write your report to .human/security/.security-surface.md")
 ```
+
+For a scoped run, append to that prompt: `This run is scoped to the changes since <sha>. Changed files: <the scope>. Map the whole surface as usual, but assign to the scanning agents only the changed files, the files that call into them directly, and the files they call (find them with human codenav callers and callees, or Grep for the changed exported names). Assign security-deps a manifest only if it changed. Say in the report that the run is scoped.`
 
 Wait for the surface mapper to finish before proceeding.
 
@@ -68,6 +84,8 @@ Task(subagent_type="security-abuse", model="sonnet", prompt="Read the attack sur
 
 Task(subagent_type="security-privacy", model="sonnet", prompt="Read the attack surface report at .human/security/.security-surface.md and existing candidates at .human/security/.security-candidates.md. This is iteration ITER_NUM. Analyze the codebase for personal data exposure — personal data in logs, errors and telemetry, sent to third parties, kept without a retention limit, or returned to callers who do not need it. Report each new finding via `human pipeline append security` as described in your output format.")
 ```
+
+For a scoped run, append to every scanning agent's prompt: `This run is scoped to the changes since <sha>: analyze only the files assigned to you, and read other files only to follow a data flow into or out of them. In later iterations, vary your approach within those files rather than widening to the rest of the codebase.`
 
 Wait for all 10 agents to finish.
 
@@ -198,6 +216,7 @@ If the report holds no vulnerabilities, file nothing.
 ## After completion
 
 Tell the user:
+- The scope: the whole codebase, or the changes since `<sha>` (how many files)
 - How many iterations ran before convergence
 - How many vulnerabilities were found (by severity)
 - Any critical findings that need immediate attention

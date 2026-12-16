@@ -82,6 +82,10 @@ func Open(dbPath string) (*SQLiteLedger, error) {
 			return nil, errors.WrapWithDetails(err, "prepare findings database", "path", dbPath)
 		}
 	}
+	if err := ensureScanRunColumns(db); err != nil {
+		_ = db.Close()
+		return nil, errors.WrapWithDetails(err, "migrate findings database", "path", dbPath)
+	}
 	return &SQLiteLedger{db: db}, nil
 }
 

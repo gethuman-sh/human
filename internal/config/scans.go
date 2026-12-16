@@ -15,9 +15,14 @@ import (
 //	scans:
 //	  findbugs:
 //	    every: daily
+//	    full: weekly
 type ScanSchedule struct {
 	Scan  string
 	Every time.Duration
+	// Full is how often a run sweeps the whole codebase. Zero means every run
+	// does, which is also what a scan outside ScopedScans always does. Between
+	// full sweeps a run looks only at what changed since the last run started.
+	Full time.Duration
 }
 
 // ScheduledScans are the scans the daemon can run unattended today. A scan
@@ -25,6 +30,13 @@ type ScanSchedule struct {
 // fix; scheduling one that only writes a report would spend a fleet of agents
 // on a file nobody reads.
 var ScheduledScans = []string{"deps", "findbugs", "gardening", "security"}
+
+// ScopedScans are the scheduled scans that can limit a run to the code changed
+// since the last one. A bug or a vulnerability sits in a line someone wrote,
+// so a run over the changes finds the new ones; the dependency run reads
+// manifests and the registry, and gardening judges the shape of the whole
+// codebase, so neither has a smaller unit to look at.
+var ScopedScans = []string{"findbugs", "security"}
 
 // MinScanInterval bounds how often a scan may run. Every run launches a fleet
 // of agents, so a typo such as "1m" for "1h" must fail loudly instead of
@@ -119,11 +131,46 @@ func parseScanEntry(name string, entry *yaml.Node) (ScanSchedule, *Problem) {
 			"use 1h or longer")
 		return ScanSchedule{}, &p
 	}
-	return ScanSchedule{Scan: name, Every: every}, nil
+	full, problem := parseFullInterval(name, entry, every)
+	if problem != nil {
+		return ScanSchedule{}, problem
+	}
+	return ScanSchedule{Scan: name, Every: every, Full: full}, nil
+}
+
+// parseFullInterval reads the optional full: value. A full sweep more often
+// than the runs themselves could never happen, so it is refused rather than
+// read as "every run is full", which leaving full: out already says.
+func parseFullInterval(name string, entry *yaml.Node, every time.Duration) (time.Duration, *Problem) {
+	raw := scalarAt(entry, "full")
+	if raw == "" {
+		return 0, nil
+	}
+	if !contains(ScopedScans, name) {
+		p := scanProblem(name, fmt.Sprintf("scans.%s.full: every %s run already sweeps the whole codebase", name, name),
+			"remove full:, or use it with one of: "+strings.Join(ScopedScans, ", "))
+		return 0, &p
+	}
+	full, err := ParseScanInterval(raw)
+	if err != nil {
+		p := scanProblem(name, fmt.Sprintf("scans.%s.full: %q is not an interval", name, raw),
+			"use daily, weekly, or a duration such as 72h")
+		return 0, &p
+	}
+	if full < every {
+		p := scanProblem(name, fmt.Sprintf("scans.%s.full: %s is shorter than every: %s, so it could never be kept", name, raw, scalarAt(entry, "every")),
+			"make full: at least as long as every:, or remove it to sweep everything on every run")
+		return 0, &p
+	}
+	return full, nil
 }
 
 func isScheduledScan(name string) bool {
-	for _, s := range ScheduledScans {
+	return contains(ScheduledScans, name)
+}
+
+func contains(list []string, name string) bool {
+	for _, s := range list {
 		if s == name {
 			return true
 		}

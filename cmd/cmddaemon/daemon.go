@@ -4784,21 +4784,23 @@ func featuresGeneratorFunc(reg *daemon.ProjectRegistry) func() error {
 // tracker itself (via `human tracker topology`, forwarded to this daemon) and
 // files each surviving finding as a bug ticket, so the button needs no argument.
 func findbugsRunnerFunc(reg *daemon.ProjectRegistry) func() error {
-	return func() error { return launchScan(reg, "findbugs") }
+	return func() error { return launchScan(reg, "findbugs", "") }
 }
 
 // securityRunnerFunc builds the daemon's SecurityRunner closure: it launches the
 // human-security sweep in the registered project's devcontainer — the Security
 // pane's counterpart to findbugsRunnerFunc.
 func securityRunnerFunc(reg *daemon.ProjectRegistry) func() error {
-	return func() error { return launchScan(reg, "security") }
+	return func() error { return launchScan(reg, "security", "") }
 }
 
 // launchScan is the one launch path of every scan, from a board button or the
 // scheduler. A launch also counts as the scan's run, so a sweep started by hand
 // pushes the next scheduled one out by a full interval instead of being
-// repeated an hour later.
-func launchScan(reg *daemon.ProjectRegistry, scan string) error {
+// repeated an hour later. since limits the run to the changes after that
+// commit; a button passes none, because a person who asks for a sweep means
+// the whole codebase.
+func launchScan(reg *daemon.ProjectRegistry, scan, since string) error {
 	agentSpec, ok := daemon.ScanAgentFor(scan)
 	if !ok {
 		return errors.WithDetails("no launcher for this scan", "scan", scan)
@@ -4814,22 +4816,45 @@ func launchScan(reg *daemon.ProjectRegistry, scan string) error {
 		_ = (&agent.Manager{Docker: docker}).Delete(context.Background(), agentSpec.Name)
 		_ = docker.Close()
 	}
-	if err := (dockerAgentLauncher{}).Launch(context.Background(), agentSpec.Name, agentSpec.Skill, entry.Dir, entry.Dir, ""); err != nil {
+	// The agent works in the project checkout itself, so the commit checked out
+	// there now is the one this run scans, and the one the next scoped run
+	// looks back to.
+	head := checkoutHead(entry.Dir)
+	if !daemon.IsCommitSHA(since) {
+		since = ""
+	}
+	skill := agentSpec.Skill
+	if since != "" {
+		skill += " --since " + since
+	}
+	if err := (dockerAgentLauncher{}).Launch(context.Background(), agentSpec.Name, skill, entry.Dir, entry.Dir, ""); err != nil {
 		return err
 	}
-	recordScanRun(ledgerProject(reg, entry), scan, time.Now())
+	recordScanRun(ledgerProject(reg, entry), scan, head, since == "", time.Now())
 	return nil
 }
 
+// checkoutHead is the commit checked out in dir, or "" when git cannot say,
+// which makes the next scheduled run a full sweep.
+func checkoutHead(dir string) string {
+	out, err := exec.Command("git", "-C", dir, "rev-parse", "HEAD").Output() // #nosec G204 -- fixed git subcommand on the registered project directory
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
 // recordScanRun is best effort: a run that is not recorded only means the
-// scheduler may start the scan again one interval early.
-func recordScanRun(project, scan string, at time.Time) {
+// scheduler may start the scan again one interval early, and a base that is
+// not recorded only makes the next run a full sweep.
+func recordScanRun(project, scan, head string, full bool, at time.Time) {
 	ledger, err := findings.Open(findings.DefaultDBPath())
 	if err != nil {
 		return
 	}
 	defer func() { _ = ledger.Close() }()
 	_ = ledger.RecordScanRun(context.Background(), project, scan, at)
+	_ = ledger.RecordScanBase(context.Background(), project, scan, head, full, at)
 }
 
 // scanAutoFixPolicy opts a scan's tickets into the unattended fix when the scan
@@ -4884,7 +4909,7 @@ func scanSchedulerDeps(reg *daemon.ProjectRegistry, logger zerolog.Logger) daemo
 			return slices.Contains(names, agentName), nil
 		},
 		// The scheduler records the run itself, at the time it decided on.
-		Launch:   func(scan string) error { return launchScan(reg, scan) },
+		Launch:   func(scan, since string) error { return launchScan(reg, scan, since) },
 		Now:      time.Now,
 		Interval: daemon.ScanSchedulerInterval,
 		Logger:   logger,

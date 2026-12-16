@@ -2,11 +2,13 @@ package daemon
 
 import (
 	"context"
+	"regexp"
 	"time"
 
 	"github.com/rs/zerolog"
 
 	"github.com/gethuman-sh/human/internal/config"
+	"github.com/gethuman-sh/human/internal/findings"
 )
 
 // ScanSchedulerInterval is how often the scheduler checks whether a scan is
@@ -48,10 +50,37 @@ func ScanAgentFor(scan string) (ScanAgent, bool) {
 	return a, ok
 }
 
-// ScanRuns records when each scan last started.
+// ScanRuns records when each scan last started, and what a scoped run is
+// measured from.
 type ScanRuns interface {
 	LastScanRun(ctx context.Context, project, scan string) (time.Time, bool, error)
 	RecordScanRun(ctx context.Context, project, scan string, at time.Time) error
+	LastScanBase(ctx context.Context, project, scan string) (findings.ScanBase, error)
+}
+
+// commitSHA is a full object name. A base read back from the run record ends up
+// in the command an agent runs, so anything else is refused, not quoted.
+var commitSHA = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+
+// IsCommitSHA reports whether s is a full commit object name.
+func IsCommitSHA(s string) bool {
+	return commitSHA.MatchString(s)
+}
+
+// ScanSince returns the commit a scheduled run may limit itself to, or "" for
+// a full sweep. A schedule without full: sweeps every time. Anything that would
+// make the scoped run's answer unknowable — no recorded commit, no full sweep
+// on record, a full sweep that is due — means a full sweep, because a scoped
+// run over the wrong base misses changes silently, and a full one only costs
+// time.
+func ScanSince(s config.ScanSchedule, base findings.ScanBase, at time.Time) string {
+	if s.Full <= 0 || !IsCommitSHA(base.Commit) || base.FullAt.IsZero() {
+		return ""
+	}
+	if at.Sub(base.FullAt) >= s.Full {
+		return ""
+	}
+	return base.Commit
 }
 
 // ScanStatuses reports each schedule with its last start and when it is next
@@ -85,8 +114,10 @@ type ScanSchedulerDeps struct {
 	// Running reports whether the scan's agent is alive. Launching tears down
 	// an existing agent of the same name, so an unknown answer means "do not
 	// launch" rather than "probably not running".
-	Running  func(agentName string) (bool, error)
-	Launch   func(scan string) error
+	Running func(agentName string) (bool, error)
+	// Launch starts the scan. since is the commit a scoped run looks back to,
+	// empty for a full sweep.
+	Launch   func(scan, since string) error
 	Now      func() time.Time
 	Interval time.Duration
 	Logger   zerolog.Logger
@@ -162,13 +193,29 @@ func launchIfDue(ctx context.Context, deps ScanSchedulerDeps, runs ScanRuns, pro
 	if running {
 		return false
 	}
-	if err := deps.Launch(s.Scan); err != nil {
+	since := scheduledSince(ctx, runs, project, s, at, log)
+	if err := deps.Launch(s.Scan, since); err != nil {
 		log.Warn().Err(err).Msg("scan scheduler: launch failed; retrying next pass")
 		return false
 	}
 	if err := runs.RecordScanRun(ctx, project, s.Scan, at); err != nil {
 		log.Warn().Err(err).Msg("scan scheduler: launched, but could not record the run")
 	}
-	log.Info().Dur("every", s.Every).Msg("scan scheduler: launched scheduled scan")
+	log.Info().Dur("every", s.Every).Bool("scoped", since != "").Msg("scan scheduler: launched scheduled scan")
 	return true
+}
+
+// scheduledSince reads the scoped run's base. A base that cannot be read means
+// a full sweep rather than no run: the sweep is the run the schedule asked for,
+// only slower.
+func scheduledSince(ctx context.Context, runs ScanRuns, project string, s config.ScanSchedule, at time.Time, log zerolog.Logger) string {
+	if s.Full <= 0 {
+		return ""
+	}
+	base, err := runs.LastScanBase(ctx, project, s.Scan)
+	if err != nil {
+		log.Warn().Err(err).Msg("scan scheduler: cannot read the last run's commit; sweeping everything")
+		return ""
+	}
+	return ScanSince(s, base, at)
 }

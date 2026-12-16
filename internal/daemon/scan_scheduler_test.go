@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,12 +12,22 @@ import (
 
 	"github.com/gethuman-sh/human/errors"
 	"github.com/gethuman-sh/human/internal/config"
+	"github.com/gethuman-sh/human/internal/findings"
 )
 
 type fakeScanRuns struct {
 	last    map[string]time.Time
+	base    map[string]findings.ScanBase
 	readErr error
+	baseErr error
 	putErr  error
+}
+
+func (f *fakeScanRuns) LastScanBase(_ context.Context, _ string, scan string) (findings.ScanBase, error) {
+	if f.baseErr != nil {
+		return findings.ScanBase{}, f.baseErr
+	}
+	return f.base[scan], nil
 }
 
 func (f *fakeScanRuns) LastScanRun(_ context.Context, _ string, scan string) (time.Time, bool, error) {
@@ -38,6 +49,7 @@ func (f *fakeScanRuns) RecordScanRun(_ context.Context, _ string, scan string, a
 type schedulerFixture struct {
 	runs      *fakeScanRuns
 	launched  []string
+	since     []string
 	running   map[string]bool
 	runErr    error
 	launchErr error
@@ -47,7 +59,7 @@ type schedulerFixture struct {
 
 func newSchedulerFixture() *schedulerFixture {
 	return &schedulerFixture{
-		runs:      &fakeScanRuns{last: map[string]time.Time{}},
+		runs:      &fakeScanRuns{last: map[string]time.Time{}, base: map[string]findings.ScanBase{}},
 		running:   map[string]bool{},
 		schedules: []config.ScanSchedule{{Scan: "findbugs", Every: 24 * time.Hour}},
 		now:       time.Date(2026, 12, 16, 3, 0, 0, 0, time.UTC),
@@ -61,11 +73,12 @@ func (f *schedulerFixture) deps() ScanSchedulerDeps {
 		Running: func(name string) (bool, error) {
 			return f.running[name], f.runErr
 		},
-		Launch: func(scan string) error {
+		Launch: func(scan, since string) error {
 			if f.launchErr != nil {
 				return f.launchErr
 			}
 			f.launched = append(f.launched, scan)
+			f.since = append(f.since, since)
 			return nil
 		},
 		Now:    func() time.Time { return f.now },
@@ -186,7 +199,7 @@ func TestRunScanScheduler_launchesOnItsInterval(t *testing.T) {
 	d := f.deps()
 	d.Interval = time.Millisecond
 	launched := make(chan string, 1)
-	d.Launch = func(scan string) error { launched <- scan; return nil }
+	d.Launch = func(scan, _ string) error { launched <- scan; return nil }
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go RunScanScheduler(ctx, d)
@@ -228,4 +241,52 @@ func TestScanStatuses(t *testing.T) {
 		ScanStatuses(context.Background(), nil, "", schedules))
 	assert.Equal(t, []ScanStatus{{Scan: "deps", Every: "daily"}, {Scan: "findbugs", Every: "12h"}},
 		ScanStatuses(context.Background(), &fakeScanRuns{readErr: assert.AnError}, "", schedules))
+}
+
+const (
+	shaA = "0123456789abcdef0123456789abcdef01234567"
+	shaB = "89abcdef0123456789abcdef0123456789abcdef"
+)
+
+// A scoped run is only as good as its base, so every doubt about the base ends
+// in a full sweep: no full: line, no recorded commit, no recorded full sweep,
+// a full sweep that is due, or a commit that is not an object name.
+func TestScanSince(t *testing.T) {
+	at := time.Date(2026, 12, 16, 3, 0, 0, 0, time.UTC)
+	scoped := config.ScanSchedule{Scan: "findbugs", Every: 24 * time.Hour, Full: 7 * 24 * time.Hour}
+	fresh := findings.ScanBase{Commit: shaA, FullAt: at.Add(-48 * time.Hour)}
+
+	assert.Equal(t, shaA, ScanSince(scoped, fresh, at))
+	for name, c := range map[string]struct {
+		s    config.ScanSchedule
+		base findings.ScanBase
+	}{
+		"no full: line":      {config.ScanSchedule{Scan: "findbugs", Every: 24 * time.Hour}, fresh},
+		"no commit":          {scoped, findings.ScanBase{FullAt: fresh.FullAt}},
+		"no full sweep":      {scoped, findings.ScanBase{Commit: shaA}},
+		"full sweep due":     {scoped, findings.ScanBase{Commit: shaA, FullAt: at.Add(-7 * 24 * time.Hour)}},
+		"not an object name": {scoped, findings.ScanBase{Commit: "HEAD~1; rm -rf /", FullAt: fresh.FullAt}},
+		"abbreviated sha":    {scoped, findings.ScanBase{Commit: "0123456", FullAt: fresh.FullAt}},
+		"uppercase hex":      {scoped, findings.ScanBase{Commit: strings.ToUpper(shaA), FullAt: fresh.FullAt}},
+	} {
+		assert.Empty(t, ScanSince(c.s, c.base, at), name)
+	}
+	assert.True(t, IsCommitSHA(shaA+"0123456789abcdef01234567"), "a sha256 object name is a commit too")
+}
+
+func TestScanSchedulerPass_scopedRunPassesItsBase(t *testing.T) {
+	f := newSchedulerFixture()
+	f.schedules = []config.ScanSchedule{{Scan: "findbugs", Every: 24 * time.Hour, Full: 7 * 24 * time.Hour}}
+	f.runs.last["findbugs"] = f.now.Add(-24 * time.Hour)
+	f.runs.base["findbugs"] = findings.ScanBase{Commit: shaB, FullAt: f.now.Add(-24 * time.Hour)}
+	scanSchedulerPass(context.Background(), f.deps())
+	assert.Equal(t, []string{shaB}, f.since)
+}
+
+func TestScanSchedulerPass_unreadableBaseSweepsEverything(t *testing.T) {
+	f := newSchedulerFixture()
+	f.schedules = []config.ScanSchedule{{Scan: "findbugs", Every: 24 * time.Hour, Full: 7 * 24 * time.Hour}}
+	f.runs.baseErr = assert.AnError
+	assert.Equal(t, "findbugs", scanSchedulerPass(context.Background(), f.deps()))
+	assert.Equal(t, []string{""}, f.since)
 }

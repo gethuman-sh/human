@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	stderrors "errors"
+	"strings"
 	"time"
 
 	"github.com/gethuman-sh/human/errors"
@@ -38,6 +39,71 @@ func (l *SQLiteLedger) RecordScanRun(ctx context.Context, project, scan string, 
 		project, scan, at.UTC().Format(time.RFC3339))
 	if err != nil {
 		return errors.WrapWithDetails(err, "record scan run", "scan", scan)
+	}
+	return nil
+}
+
+// ScanBase is what a scoped run is measured from: the commit the last run
+// started on, and when the last full sweep started.
+type ScanBase struct {
+	Commit string
+	FullAt time.Time
+}
+
+// ensureScanRunColumns adds the scoped-run columns to a run record written
+// before they existed. The duplicate-column error is the expected answer on
+// every open after the first.
+func ensureScanRunColumns(db *sql.DB) error {
+	for _, stmt := range []string{
+		"ALTER TABLE scan_runs ADD COLUMN commit_sha TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE scan_runs ADD COLUMN full_at TEXT NOT NULL DEFAULT ''",
+	} {
+		if _, err := db.Exec(stmt); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+			return errors.WrapWithDetails(err, "add scan run column", "stmt", stmt)
+		}
+	}
+	return nil
+}
+
+// LastScanBase returns the commit the last run of a scan started on and when
+// its last full sweep started. A scan that never ran, or ran before either was
+// recorded, has an empty base, which reads as "sweep everything".
+func (l *SQLiteLedger) LastScanBase(ctx context.Context, project, scan string) (ScanBase, error) {
+	var commit, fullAt string
+	err := l.db.QueryRowContext(ctx,
+		`SELECT commit_sha, full_at FROM scan_runs WHERE project = ? AND scan = ?`, project, scan).Scan(&commit, &fullAt)
+	if stderrors.Is(err, sql.ErrNoRows) {
+		return ScanBase{}, nil
+	}
+	if err != nil {
+		return ScanBase{}, errors.WrapWithDetails(err, "read scan base", "scan", scan)
+	}
+	base := ScanBase{Commit: commit}
+	if fullAt != "" {
+		if base.FullAt, err = time.Parse(time.RFC3339, fullAt); err != nil {
+			return ScanBase{}, errors.WrapWithDetails(err, "parse last full sweep", "scan", scan, "value", fullAt)
+		}
+	}
+	return base, nil
+}
+
+// RecordScanBase records the commit a run started on and, for a full sweep,
+// that the sweep started at. A scoped run keeps the last full sweep's time, so
+// the next full sweep stays due on its own schedule.
+func (l *SQLiteLedger) RecordScanBase(ctx context.Context, project, scan, commit string, full bool, at time.Time) error {
+	stamp := at.UTC().Format(time.RFC3339)
+	fullAt := ""
+	if full {
+		fullAt = stamp
+	}
+	_, err := l.db.ExecContext(ctx,
+		`INSERT INTO scan_runs (project, scan, started_at, commit_sha, full_at) VALUES (?, ?, ?, ?, ?)
+		 ON CONFLICT (project, scan) DO UPDATE SET
+		   commit_sha = excluded.commit_sha,
+		   full_at = CASE WHEN excluded.full_at != '' THEN excluded.full_at ELSE scan_runs.full_at END`,
+		project, scan, stamp, commit, fullAt)
+	if err != nil {
+		return errors.WrapWithDetails(err, "record scan base", "scan", scan)
 	}
 	return nil
 }

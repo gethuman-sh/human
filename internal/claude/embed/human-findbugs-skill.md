@@ -7,6 +7,20 @@ description: Scan the codebase for bugs using an iterative multi-agent pipeline
 
 Scan this codebase for bugs using an iterative agent pipeline: reconnaissance once, then repeated deep analysis passes that accumulate candidate bugs, followed by triage when no new bugs are found.
 
+## Scope
+
+A scheduled run may be scoped: its arguments carry `--since <sha>`, the commit the previous run started on. Without `--since`, the run sweeps the whole codebase, as does every run started by hand.
+
+For a scoped run, list what changed:
+
+```bash
+git merge-base --is-ancestor <sha> HEAD && git diff --name-only <sha> HEAD
+```
+
+- If the command fails, the commit is unknown here or not in this branch's history: sweep the whole codebase, and say in the report that the scope could not be computed. A scope you cannot compute is not an empty scope.
+- If it lists no source file (only docs, or nothing), there is nothing new to look at. Do not initialise the pipeline; report that nothing changed since `<sha>` and stop.
+- Otherwise the changed source files are this run's **scope**. Bugs live in the changed lines and in the code that calls them, so the run reads those and nothing else. A run that misses code nobody changed loses nothing: the periodic full sweep reads it.
+
 ## Phase 1: Reconnaissance
 
 Initialize the pipeline workspace, then run the recon agent. Set the status to
@@ -21,6 +35,8 @@ human pipeline state set bugs status running
 ```
 Task(subagent_type="findbugs-recon", model="opus", prompt="Perform reconnaissance on this codebase. Write your recon report to .human/bugs/.findbugs-recon.md")
 ```
+
+For a scoped run, append to that prompt: `This run is scoped to the changes since <sha>. Changed files: <the scope>. Assign only these files and the files that call into them directly (find them with human codenav callers, or Grep for the changed exported names), and say in the report that the run is scoped.`
 
 Wait for the recon agent to finish before proceeding.
 
@@ -63,6 +79,8 @@ Task(subagent_type="findbugs-time", model="sonnet", prompt="Read the recon repor
 
 Task(subagent_type="findbugs-lifecycle", model="sonnet", prompt="Read the recon report at .human/bugs/.findbugs-recon.md and existing candidates at .human/bugs/.bugs-candidates.md. This is iteration ITER_NUM. Analyze the codebase for lifecycle and state bugs: stuck states, missing and illegal transitions, work that outlives its owner, and cleanup on one path only. Report each NEW finding via `human pipeline append bugs` as described in your instructions.")
 ```
+
+For a scoped run, append to every analysis agent's prompt: `This run is scoped to the changes since <sha>: analyze only the files assigned to you, and read other files only to follow a call into or out of them. In later iterations, vary your approach within those files rather than widening to the rest of the codebase.`
 
 Wait for all 6 agents to finish.
 
@@ -199,6 +217,7 @@ clears the hunt indicator). The timestamped report is kept.
 ## After completion
 
 Tell the user:
+- The scope: the whole codebase, or the changes since `<sha>` (how many files)
 - How many iterations ran before convergence
 - How many bugs were found (by severity)
 - How many bug tickets were filed

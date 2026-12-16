@@ -2,6 +2,7 @@ package findings
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"testing"
 	"time"
@@ -153,4 +154,68 @@ func TestScanRuns_errors(t *testing.T) {
 	_, _, err = l.LastScanRun(ctx, "", "findbugs")
 	require.Error(t, err)
 	require.Error(t, l.RecordScanRun(ctx, "", "findbugs", time.Now()))
+}
+
+func TestScanBase_roundTrip(t *testing.T) {
+	ctx := context.Background()
+	l, err := Open(":memory:")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = l.Close() })
+
+	base, err := l.LastScanBase(ctx, "", "findbugs")
+	require.NoError(t, err)
+	assert.Equal(t, ScanBase{}, base, "a scan that never ran has no base")
+
+	full := time.Date(2026, 12, 16, 3, 0, 0, 0, time.UTC)
+	require.NoError(t, l.RecordScanBase(ctx, "", "findbugs", "aaa", true, full))
+	require.NoError(t, l.RecordScanBase(ctx, "", "findbugs", "bbb", false, full.Add(24*time.Hour)))
+	base, err = l.LastScanBase(ctx, "", "findbugs")
+	require.NoError(t, err)
+	assert.Equal(t, ScanBase{Commit: "bbb", FullAt: full}, base, "a scoped run moves the commit and keeps the full sweep's time")
+
+	base, err = l.LastScanBase(ctx, "other", "findbugs")
+	require.NoError(t, err)
+	assert.Equal(t, ScanBase{}, base, "projects do not share bases")
+}
+
+// A run record written before scoped runs existed opens, keeps its start time,
+// and reads back with an empty base, which makes the next run a full sweep.
+func TestOpen_migratesARunRecordWithoutBaseColumns(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "findings.db")
+	db, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	_, err = db.Exec(`CREATE TABLE scan_runs (project TEXT NOT NULL DEFAULT '', scan TEXT NOT NULL, started_at TEXT NOT NULL, PRIMARY KEY (project, scan))`)
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO scan_runs VALUES ('', 'findbugs', '2026-12-01T03:00:00Z')`)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+
+	for range 2 {
+		l, err := Open(path)
+		require.NoError(t, err)
+		at, ran, err := l.LastScanRun(ctx, "", "findbugs")
+		require.NoError(t, err)
+		assert.True(t, ran)
+		assert.Equal(t, time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC), at)
+		base, err := l.LastScanBase(ctx, "", "findbugs")
+		require.NoError(t, err)
+		assert.Equal(t, ScanBase{}, base)
+		require.NoError(t, l.Close())
+	}
+}
+
+func TestScanBase_errors(t *testing.T) {
+	ctx := context.Background()
+	l, err := Open(":memory:")
+	require.NoError(t, err)
+	_, err = l.db.Exec(`INSERT INTO scan_runs (project, scan, started_at, full_at) VALUES ('', 'findbugs', '2026-12-01T03:00:00Z', 'garbage')`)
+	require.NoError(t, err)
+	_, err = l.LastScanBase(ctx, "", "findbugs")
+	require.Error(t, err)
+
+	require.NoError(t, l.Close())
+	_, err = l.LastScanBase(ctx, "", "findbugs")
+	require.Error(t, err)
+	require.Error(t, l.RecordScanBase(ctx, "", "findbugs", "aaa", true, time.Now()))
 }

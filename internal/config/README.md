@@ -52,4 +52,15 @@ Scheduling a scan also hands its tickets to the pipeline. Each ticket a schedule
 
 `gardening` looks at the domain model, the coherence of the architecture, duplication, complexity, conventions, maintainability and performance debt. It files one ticket per finding it is certain or fairly sure of and that does not depend on another finding, at most 10 new tickets per run, highest impact first; the rest come back on the next run. Its fix run is `/human-refactor`, which lands a refactoring only behind a proof that behaviour did not change: tests pinning today's behaviour are committed first, then the refactoring, and the branch goes to review only if the gate passes, the pinning tests are untouched and pass, and coverage of the touched lines did not drop. A finding about untested code is fixed by tests alone, proven by a branch that changes no production file. A performance finding lands only if a benchmark committed before the change improves by at least 10%. A fix that cannot be proven stops for a person. A scan started by hand from the board, with no schedule, files tickets that wait in Backlog for a person, as before.
 
+`findbugs` and `security` also take `full:`, how often a run sweeps the whole codebase. Between full sweeps a scheduled run reads only the source files changed since the previous run started and the code that calls them, and stops at once when nothing changed. Without `full:`, every run is a full sweep. A run started from the board is always full. Whenever the previous commit is unknown or no longer in the checkout's history, the run is full as well.
+
+```yaml
+scans:
+  findbugs:
+    every: daily
+    full: weekly
+```
+
+`full:` shorter than `every:`, or on a scan other than these two, is an error in `human config check`.
+
 `deps`, `findbugs`, `gardening` and `security` can be scheduled today. A scan is added once what it finds ends up as tickets the pipeline can act on; the others still write a report only. A scan name outside that list, a missing `every:`, an unreadable interval and an interval under an hour are errors in `human config check`, and the entry is not scheduled. Edits take effect on the next check, with no daemon restart. The scheduler works with one registered project, like the scan buttons.
