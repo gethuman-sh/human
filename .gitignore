@@ -31,3 +31,6 @@ desktop/frontend/wailsjs/
 desktop/frontend/package.json.md5
 !desktop/frontend/dist/
 !desktop/frontend/dist/**
+
+# Marketing assets (LinkedIn cards etc.), kept out of the repo
+marketing/
