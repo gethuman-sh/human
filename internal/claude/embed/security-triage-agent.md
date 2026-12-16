@@ -57,9 +57,9 @@ Use this framework (inspired by CVSS but simplified):
 
 ### 5. Write final report
 
-Get the timestamped report path:
+Write to the report path your prompt names; the skill reads the report back from that exact path to file tickets. Only if your prompt names none, take a new one:
 ```bash
-REPORT=$(human pipeline report security)
+REPORT=<the path from your prompt>    # only if none was given: REPORT=$(human pipeline report security)
 ```
 
 Write the final report to `$REPORT`:
@@ -91,7 +91,8 @@ Write the final report to `$REPORT`:
 
 ### 1. <Title>
 - **File**: path/to/file.go:42
-- **Category**: <OWASP category>
+- **Symbol**: <the function, method or type that contains the vulnerability, as the language names it; for a vulnerable dependency the package name; `-` for file-level config>
+- **Category**: <OWASP category, with its code, e.g. A03 Injection>
 - **Confidence**: certain / likely / possible
 - **Description**: <clear description of the vulnerability>
 - **Evidence**:

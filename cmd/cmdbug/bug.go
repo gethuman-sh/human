@@ -59,17 +59,28 @@ func BuildSecurityCmd() *cobra.Command {
 		Use:   "security",
 		Short: "Security-ticket operations",
 	}
-	var description string
+	var description, scan, finding string
 	createCmd := &cobra.Command{
-		Use:     "create TITLE",
-		Short:   "File a security ticket on the configured PM group (auto-scoped — no --project, no --type)",
-		Example: `  human security create "Auth token leaks in error logs"`,
-		Args:    cobra.ExactArgs(1),
+		Use:   "create TITLE",
+		Short: "File a security ticket on the configured PM group (auto-scoped — no --project, no --type)",
+		Long: `File a security ticket on the configured PM group.
+
+--scan and --finding work as for "human bug create": the daemon files each
+finding once, skips it while its ticket is open or after it was closed without
+a shipped fix, and files it again as a regression if a shipped fix did not hold.
+The output line is the same.`,
+		Example: `  human security create "Auth token leaks in error logs"
+  human security create "Unescaped search term reaches the SQL query" --scan security --finding "internal/search/query.go::BuildQuery::A03"`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return RunSecurityCreate(cmd.OutOrStdout(), args[0], description)
+			return RunSecurityCreateRequest(cmd.OutOrStdout(), daemon.SecurityCreateRequest{
+				Title: args[0], Description: description, Scan: scan, Finding: finding,
+			})
 		},
 	}
 	createCmd.Flags().StringVar(&description, "description", "", "Security-ticket description in markdown (separate from title)")
+	createCmd.Flags().StringVar(&scan, "scan", "", "Name of the scan filing this finding (e.g. security); requires --finding")
+	createCmd.Flags().StringVar(&finding, "finding", "", "Stable identity of the finding, used to file it only once; requires --scan")
 	securityCmd.AddCommand(createCmd)
 	return securityCmd
 }
@@ -97,19 +108,19 @@ func RunBugCreateRequest(out io.Writer, req daemon.BugCreateRequest) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintln(out, formatBugCreated(resp))
+	_, err = fmt.Fprintln(out, formatCreated(daemon.FindingResult(resp)))
 	return err
 }
 
-// formatBugCreated keeps the plain "<key>\t<url>" line unchanged for an
-// ordinary filing, so existing callers that split on the tab keep working.
-func formatBugCreated(resp daemon.BugCreateResponse) string {
-	line := resp.Key + "\t" + resp.URL
+// formatCreated keeps the plain "<key>\t<url>" line unchanged for an ordinary
+// filing, so existing callers that split on the tab keep working.
+func formatCreated(res daemon.FindingResult) string {
+	line := res.Key + "\t" + res.URL
 	switch {
-	case resp.Skipped != "":
-		return line + "\tskipped: " + resp.Skipped
-	case resp.RegressionOf != "":
-		return line + "\tregression of " + resp.RegressionOf
+	case res.Skipped != "":
+		return line + "\tskipped: " + res.Skipped
+	case res.RegressionOf != "":
+		return line + "\tregression of " + res.RegressionOf
 	default:
 		return line
 	}
@@ -117,21 +128,27 @@ func formatBugCreated(resp daemon.BugCreateResponse) string {
 
 // RunSecurityCreate files a security ticket via the daemon's security-create route.
 func RunSecurityCreate(out io.Writer, title, description string) error {
-	if strings.TrimSpace(title) == "" {
+	return RunSecurityCreateRequest(out, daemon.SecurityCreateRequest{Title: title, Description: description})
+}
+
+// RunSecurityCreateRequest files a security ticket, or a scan's finding, and
+// prints the outcome as one tab-separated line.
+func RunSecurityCreateRequest(out io.Writer, req daemon.SecurityCreateRequest) error {
+	if strings.TrimSpace(req.Title) == "" {
 		return errors.WithDetails("security ticket title must not be empty")
+	}
+	if err := daemon.ValidateSecurityCreate(req); err != nil {
+		return err
 	}
 	client, err := connectDaemon()
 	if err != nil {
 		return err
 	}
-	resp, err := client.SecurityCreate(daemon.SecurityCreateRequest{
-		Title:       title,
-		Description: description,
-	})
+	resp, err := client.SecurityCreate(req)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, "%s\t%s\n", resp.Key, resp.URL)
+	_, err = fmt.Fprintln(out, formatCreated(daemon.FindingResult(resp)))
 	return err
 }
 

@@ -28,6 +28,11 @@ type BugCreateResponse struct {
 	RegressionOf string `json:"regression_of,omitempty"`
 }
 
+// AsFinding is the request as a scan finding, for FileFinding.
+func (r BugCreateRequest) AsFinding() FindingRequest {
+	return FindingRequest(r)
+}
+
 // ValidateBugCreate rejects a request no tracker could accept. Trimming lives
 // here so every transport (route, client, tests) agrees on what "empty" means.
 func ValidateBugCreate(req BugCreateRequest) error {

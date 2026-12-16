@@ -46,9 +46,9 @@ For each validated finding, assign severity based on:
 
 ### 4. Write final report
 
-Get the timestamped report path and the iteration count:
+Write to the report path your prompt names; the skill reads the report back from that exact path. Only if your prompt names none, take a new one. Get the iteration count either way:
 ```bash
-REPORT=$(human pipeline report bugs)
+REPORT=<the path from your prompt>    # only if none was given: REPORT=$(human pipeline report bugs)
 ITERATIONS=$(human pipeline state get bugs iterations)
 ```
 

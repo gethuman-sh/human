@@ -81,7 +81,7 @@ func findingFixture(t *testing.T) (*findingTracker, *findings.SQLiteLedger, Find
 		Now: func() time.Time { return time.Unix(50, 0) }}
 }
 
-var findingReq = BugCreateRequest{
+var findingReq = FindingRequest{
 	Title: "Lost update", Description: "two saves race",
 	Scan: "findbugs", Finding: "internal/store/save.go::Store.Save::concurrency",
 }
@@ -92,7 +92,7 @@ func TestFileFinding_newFindingFilesRecordsAndMarks(t *testing.T) {
 
 	resp, err := FileFinding(ctx, deps, findingReq)
 	require.NoError(t, err)
-	assert.Equal(t, BugCreateResponse{Key: "SC-A", URL: "https://t/SC-A"}, resp)
+	assert.Equal(t, FindingResult{Key: "SC-A", URL: "https://t/SC-A"}, resp)
 
 	fp, _ := findings.Fingerprint(findingReq.Finding)
 	rec, found, err := l.Lookup(ctx, "", "findbugs", fp)
@@ -122,7 +122,7 @@ func TestFileFinding_openPriorFilesNothing(t *testing.T) {
 	again.Title = "A differently worded title"
 	resp, err := FileFinding(ctx, deps, again)
 	require.NoError(t, err)
-	assert.Equal(t, BugCreateResponse{Key: "SC-A", URL: "https://t/SC-A", Skipped: SkippedOpen}, resp)
+	assert.Equal(t, FindingResult{Key: "SC-A", URL: "https://t/SC-A", Skipped: SkippedOpen}, resp)
 	assert.Len(t, ft.created, 1)
 }
 
@@ -152,7 +152,7 @@ func TestFileFinding_fixedPriorFilesRegression(t *testing.T) {
 
 	resp, err := FileFinding(ctx, deps, findingReq)
 	require.NoError(t, err)
-	assert.Equal(t, BugCreateResponse{Key: "SC-B", URL: "https://t/SC-B", RegressionOf: "SC-A"}, resp)
+	assert.Equal(t, FindingResult{Key: "SC-B", URL: "https://t/SC-B", RegressionOf: "SC-A"}, resp)
 	assert.Contains(t, ft.created[1].Description, "SC-A fixed this finding earlier")
 
 	m, ok := marker.ParseBody(ft.comments["SC-B"][0].Body)
@@ -232,4 +232,16 @@ func TestValidateBugCreate_findingOrigin(t *testing.T) {
 	assert.Error(t, ValidateBugCreate(BugCreateRequest{Title: "t", Scan: "findbugs"}))
 	assert.Error(t, ValidateBugCreate(BugCreateRequest{Title: "t", Finding: "a::b::c"}))
 	assert.Error(t, ValidateBugCreate(BugCreateRequest{Title: "t", Scan: "Find Bugs", Finding: "a"}))
+}
+
+func TestValidateSecurityCreate_findingOrigin(t *testing.T) {
+	assert.NoError(t, ValidateSecurityCreate(SecurityCreateRequest{Title: "t", Scan: "security", Finding: "a::b::A03"}))
+	assert.Error(t, ValidateSecurityCreate(SecurityCreateRequest{Title: "t", Scan: "security"}))
+}
+
+// Both routes hand the same finding to FileFinding.
+func TestAsFinding(t *testing.T) {
+	want := FindingRequest{Title: "t", Description: "d", Scan: "s", Finding: "f"}
+	assert.Equal(t, want, BugCreateRequest{Title: "t", Description: "d", Scan: "s", Finding: "f"}.AsFinding())
+	assert.Equal(t, want, SecurityCreateRequest{Title: "t", Description: "d", Scan: "s", Finding: "f"}.AsFinding())
 }

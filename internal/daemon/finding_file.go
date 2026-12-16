@@ -40,6 +40,25 @@ type FindingDeps struct {
 	Now    func() time.Time
 }
 
+// FindingRequest is a scan's finding, on its way to becoming a ticket. Bug and
+// security filings both carry one.
+type FindingRequest struct {
+	Title       string
+	Description string
+	Scan        string
+	Finding     string
+}
+
+// FindingResult is what became of a FindingRequest. Its fields match
+// BugCreateResponse and SecurityCreateResponse one for one, so each route
+// converts it without restating the outcome.
+type FindingResult struct {
+	Key          string `json:"key"`
+	URL          string `json:"url,omitempty"`
+	Skipped      string `json:"skipped,omitempty"`
+	RegressionOf string `json:"regression_of,omitempty"`
+}
+
 // findingFileMu serialises scan filings: two filings of the same finding that
 // both looked the ledger up before either recorded would both file.
 var findingFileMu sync.Mutex
@@ -47,15 +66,15 @@ var findingFileMu sync.Mutex
 // FileFinding files a scan's finding unless an earlier run already did. An open
 // earlier ticket and a declined one both mean "file nothing"; a fixed one means
 // the finding came back, which is filed as a regression of it.
-func FileFinding(ctx context.Context, deps FindingDeps, req BugCreateRequest) (BugCreateResponse, error) {
+func FileFinding(ctx context.Context, deps FindingDeps, req FindingRequest) (FindingResult, error) {
 	if deps.Ledger == nil {
 		// Filing without the ledger would file every finding again on every
 		// run, which is worse than filing nothing this once.
-		return BugCreateResponse{}, errors.WithDetails("findings ledger unavailable; scan findings are not filed without it", "scan", req.Scan)
+		return FindingResult{}, errors.WithDetails("findings ledger unavailable; scan findings are not filed without it", "scan", req.Scan)
 	}
 	fp, err := findings.Fingerprint(req.Finding)
 	if err != nil {
-		return BugCreateResponse{}, err
+		return FindingResult{}, err
 	}
 
 	findingFileMu.Lock()
@@ -63,16 +82,16 @@ func FileFinding(ctx context.Context, deps FindingDeps, req BugCreateRequest) (B
 
 	rec, found, err := deps.Ledger.Lookup(ctx, deps.Project, req.Scan, fp)
 	if err != nil {
-		return BugCreateResponse{}, err
+		return FindingResult{}, err
 	}
 	prior, priorIssue, err := priorFindingOutcome(ctx, deps, rec, found)
 	if err != nil {
-		return BugCreateResponse{}, err
+		return FindingResult{}, err
 	}
 
 	action := findings.Decide(prior)
 	if skipped := skippedReason(action); skipped != "" {
-		return BugCreateResponse{Key: rec.TicketKey, URL: issueURL(priorIssue), Skipped: skipped}, nil
+		return FindingResult{Key: rec.TicketKey, URL: issueURL(priorIssue), Skipped: skipped}, nil
 	}
 	regressionOf := ""
 	if action == findings.FileRegression {
@@ -81,14 +100,14 @@ func FileFinding(ctx context.Context, deps FindingDeps, req BugCreateRequest) (B
 	return fileNewFinding(ctx, deps, req, fp, regressionOf)
 }
 
-func fileNewFinding(ctx context.Context, deps FindingDeps, req BugCreateRequest, fp, regressionOf string) (BugCreateResponse, error) {
+func fileNewFinding(ctx context.Context, deps FindingDeps, req FindingRequest, fp, regressionOf string) (FindingResult, error) {
 	description := req.Description
 	if regressionOf != "" {
 		description += "\n\n_" + regressionOf + " fixed this finding earlier; a later scan found it again._"
 	}
 	created, err := deps.Create(ctx, req.Title, description)
 	if err != nil {
-		return BugCreateResponse{}, err
+		return FindingResult{}, err
 	}
 	now := time.Now
 	if deps.Now != nil {
@@ -100,13 +119,13 @@ func fileNewFinding(ctx context.Context, deps FindingDeps, req BugCreateRequest,
 		Project: deps.Project, Scan: req.Scan, Fingerprint: fp, Identity: req.Finding,
 		TicketKey: created.Key, FiledAt: now(),
 	}); err != nil {
-		return BugCreateResponse{}, errors.WrapWithDetails(err, "filed a ticket but could not record it", "ticket", created.Key)
+		return FindingResult{}, errors.WrapWithDetails(err, "filed a ticket but could not record it", "ticket", created.Key)
 	}
 	if err := postMarker(ctx, deps.Commenter, created.Key, FindingMarker(req.Scan, fp, regressionOf),
 		"scan", "fingerprint", "regression-of"); err != nil {
-		return BugCreateResponse{}, errors.WrapWithDetails(err, "filed a ticket but could not post its finding marker", "ticket", created.Key)
+		return FindingResult{}, errors.WrapWithDetails(err, "filed a ticket but could not post its finding marker", "ticket", created.Key)
 	}
-	return BugCreateResponse{Key: created.Key, URL: created.URL, RegressionOf: regressionOf}, nil
+	return FindingResult{Key: created.Key, URL: created.URL, RegressionOf: regressionOf}, nil
 }
 
 // FindingMarker composes the [human:finding] record for a scan-filed ticket.

@@ -24,7 +24,7 @@ type ScanSchedule struct {
 // joins this list only once what it finds ends up as tickets the pipeline can
 // fix; scheduling one that only writes a report would spend a fleet of agents
 // on a file nobody reads.
-var ScheduledScans = []string{"findbugs"}
+var ScheduledScans = []string{"findbugs", "security"}
 
 // MinScanInterval bounds how often a scan may run. Every run launches a fleet
 // of agents, so a typo such as "1m" for "1h" must fail loudly instead of

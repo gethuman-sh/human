@@ -36,8 +36,10 @@ Lowering it is safe because it cannot silently demote a judgment: every dispatch
 scans:
   findbugs:
     every: daily    # daily | weekly | a duration such as 12h (minimum 1h)
+  security:
+    every: weekly
 ```
 
 The daemon starts each listed scan once its interval has passed since the scan last started, whether that start was scheduled or a button press on the board. It checks every few minutes, launches at most one scan per check, and never starts a scan whose agent is still running. A daemon that was down runs an overdue scan once, not once per missed interval. The last start of each scan is kept in `~/.human/findings.db`.
 
-Only `findbugs` can be scheduled today. A scan is added once what it finds ends up as tickets the pipeline can act on; the others still write a report only. A scan name outside that list, a missing `every:`, an unreadable interval and an interval under an hour are errors in `human config check`, and the entry is not scheduled. Edits take effect on the next check, with no daemon restart. The scheduler works with one registered project, like the scan buttons.
+`findbugs` and `security` can be scheduled today. A scan is added once what it finds ends up as tickets the pipeline can act on; the others still write a report only. A scan name outside that list, a missing `every:`, an unreadable interval and an interval under an hour are errors in `human config check`, and the entry is not scheduled. Edits take effect on the next check, with no daemon restart. The scheduler works with one registered project, like the scan buttons.

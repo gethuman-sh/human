@@ -111,11 +111,83 @@ Update state:
 human pipeline state set security status triaging
 ```
 
+Take the report path once. `human pipeline report security` names a new
+timestamped file on every call, so the triage agent and the filing phase must
+share this one:
+
+```bash
+REPORT=$(human pipeline report security)
+```
+
 Run the triage agent to validate, deduplicate, and produce the final report:
 
 ```
-Task(subagent_type="security-triage", model="opus", prompt="Read all candidate findings from .human/security/.security-candidates.md, the attack chain analysis from .human/security/.security-chains.md, and the surface map from .human/security/.security-surface.md. Validate every finding against actual code, assign severity, and write the final security report to .human/security/. Clean up intermediate files when done.")
+Task(subagent_type="security-triage", model="opus", prompt="Read all candidate findings from .human/security/.security-candidates.md, the attack chain analysis from .human/security/.security-chains.md, and the surface map from .human/security/.security-surface.md. Validate every finding against actual code, assign severity, and write the final security report to <$REPORT>. Clean up intermediate files when done.")
 ```
+
+## Phase 6: File confirmed vulnerabilities as tickets
+
+Every vulnerability that survived triage becomes a security ticket, so it appears
+in the Security pane and the security fix pipeline can take it on. File only what
+the report kept, never the excluded false positives. An attack chain is not a
+ticket of its own: fixing the vulnerabilities it links breaks it.
+
+This scan may run every day. The daemon remembers which ticket carries each
+finding, keyed by the finding's **identity**: while its ticket is open, or after
+it was closed without a shipped fix, nothing new is filed; if its fix shipped and
+the finding is back, it is filed again as a regression. The identity must
+therefore be the same on every run:
+
+    <file path>::<symbol>::<OWASP code>
+
+- **file path**: repository-relative, as in the report.
+- **symbol**: the report's Symbol line: the enclosing function, method or type;
+  for a vulnerable dependency, the package name (with the manifest as the file);
+  `-` for file-level configuration.
+- **OWASP code**: `A01` … `A10`, from the report's category.
+
+Never put a line number or the title's wording into the identity.
+
+**Write for a tracker that may be public.** The ticket is how the fix pipeline
+learns of the weakness, and that pipeline confirms and threat-models it itself.
+So name the weakness, where it is and what it exposes, and leave out everything
+that would help someone attack an unpatched install: no exploitation steps, no
+payloads, no proof-of-concept code, no request that triggers it. For a vulnerable
+dependency, name the package and the version to move to, never the advisory.
+
+For EACH vulnerability in the report, in report order (Critical → High → Medium → Low):
+
+```bash
+human security create "<title naming the weakness, not the attack>" \
+  --scan security \
+  --finding "<file path>::<symbol>::<OWASP code>" \
+  --description "$(cat <<'SEC_EOF'
+**Severity**: <severity> · **Confidence**: <confidence> · **Category**: <OWASP code and name>
+**Observed at** (as of the scan; may have moved — a pointer, not a spec): <file>:<line> in <symbol>
+
+<the weakness: what the code fails to check, encode, restrict or protect>
+
+**Impact**: <what is exposed if it is exploited, in one or two sentences>
+
+**Expected behaviour** (what must become true, however achieved): <outcome>
+
+_Filed automatically by the security scan._
+SEC_EOF
+)"
+```
+
+`human security create` prints one tab-separated line: `<key>  <url>` when filed,
+`... regression of <old key>` when an earlier fix did not hold, and
+`... skipped: open` or `skipped: declined` when nothing was filed because the
+earlier ticket `<key>` already covers the finding. Skipped is the expected outcome
+on a repeat run, not an error.
+
+If the command fails, for example because no daemon is reachable, file nothing
+more and report the findings that were not filed. Do not create tickets another
+way: without the daemon's record of what was filed, every repeat run would file
+the same findings again.
+
+If the report holds no vulnerabilities, file nothing.
 
 ## After completion
 
@@ -123,5 +195,6 @@ Tell the user:
 - How many iterations ran before convergence
 - How many vulnerabilities were found (by severity)
 - Any critical findings that need immediate attention
+- How many security tickets were filed, how many were skipped as already covered, and any regressions
 - The path to the final report
 - If attack chains were found, highlight the most dangerous one

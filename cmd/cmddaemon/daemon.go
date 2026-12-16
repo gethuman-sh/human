@@ -4549,7 +4549,8 @@ func bugCreatorFunc(reg *daemon.ProjectRegistry, resolver *vault.Resolver, relat
 			// A scan files many findings at once and its own triage already
 			// deduplicated them, so the per-bug related-work agent is not
 			// launched: one container per finding would be the cost.
-			return fileScanFinding(ctx, reg, entry, provider, create, req)
+			res, err := fileScanFinding(ctx, reg, entry, provider, create, req.AsFinding())
+			return daemon.BugCreateResponse(res), err
 		}
 		created, err := create(ctx, req.Title, req.Description)
 		if err != nil {
@@ -4568,10 +4569,10 @@ func bugCreatorFunc(reg *daemon.ProjectRegistry, resolver *vault.Resolver, relat
 // ledger is opened per filing, like the agent state store, so the daemon holds
 // no extra handle between scans.
 func fileScanFinding(ctx context.Context, reg *daemon.ProjectRegistry, entry daemon.ProjectEntry, provider tracker.Provider,
-	create func(context.Context, string, string) (*tracker.Issue, error), req daemon.BugCreateRequest) (daemon.BugCreateResponse, error) {
+	create func(context.Context, string, string) (*tracker.Issue, error), req daemon.FindingRequest) (daemon.FindingResult, error) {
 	ledger, err := findings.Open(findings.DefaultDBPath())
 	if err != nil {
-		return daemon.BugCreateResponse{}, err
+		return daemon.FindingResult{}, err
 	}
 	defer func() { _ = ledger.Close() }()
 	return daemon.FileFinding(ctx, daemon.FindingDeps{
@@ -4609,24 +4610,35 @@ func securityCreatorFunc(reg *daemon.ProjectRegistry, resolver *vault.Resolver) 
 		if err != nil {
 			return daemon.SecurityCreateResponse{}, err
 		}
-		creator, project, err := resolvePMCreator(entry.Dir, entry.EnvLookup(), resolver)
+		provider, project, err := resolvePMProvider(entry.Dir, entry.EnvLookup(), resolver)
 		if err != nil {
 			return daemon.SecurityCreateResponse{}, err
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		created, err := creator.CreateIssue(ctx, &tracker.Issue{
-			Project:     project,
-			Title:       req.Title,
-			Description: req.Description,
-			Type:        "Security",
-			Labels:      []string{tracker.SecurityLabel},
-		})
-		if err != nil {
-			return daemon.SecurityCreateResponse{}, errors.WrapWithDetails(err, "creating security ticket", "project", project)
+		create := func(ctx context.Context, title, description string) (*tracker.Issue, error) {
+			created, err := provider.CreateIssue(ctx, &tracker.Issue{
+				Project:     project,
+				Title:       title,
+				Description: description,
+				Type:        "Security",
+				Labels:      []string{tracker.SecurityLabel},
+			})
+			if err != nil {
+				return nil, errors.WrapWithDetails(err, "creating security ticket", "project", project)
+			}
+			// Owned by the reporter, like every other filing path (SC-3345).
+			_, _ = tracker.AssignToCurrentUserBestEffort(ctx, provider, created.Key)
+			return created, nil
 		}
-		// Owned by the reporter, like every other filing path (SC-3345).
-		_, _ = tracker.AssignToCurrentUserBestEffort(ctx, creator, created.Key)
+		if req.Scan != "" {
+			res, err := fileScanFinding(ctx, reg, entry, provider, create, req.AsFinding())
+			return daemon.SecurityCreateResponse(res), err
+		}
+		created, err := create(ctx, req.Title, req.Description)
+		if err != nil {
+			return daemon.SecurityCreateResponse{}, err
+		}
 		return daemon.SecurityCreateResponse{Key: created.Key, URL: created.URL}, nil
 	}
 }

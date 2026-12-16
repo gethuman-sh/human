@@ -234,3 +234,29 @@ func TestRunBugCreateRequest_scanNeedsFinding(t *testing.T) {
 	err := RunBugCreateRequest(&out, daemon.BugCreateRequest{Title: "t", Scan: "findbugs"})
 	require.Error(t, err)
 }
+
+func TestRunSecurityCreateRequest_findingOutcome(t *testing.T) {
+	token := "tok"
+	var got daemon.SecurityCreateRequest
+	addr := startTestDaemon(t, token, nil,
+		func(req daemon.SecurityCreateRequest) (daemon.SecurityCreateResponse, error) {
+			got = req
+			return daemon.SecurityCreateResponse{Key: "SC-3", URL: "u", Skipped: daemon.SkippedDeclined}, nil
+		})
+	pointEnvAtDaemon(t, addr, token)
+
+	var out bytes.Buffer
+	require.NoError(t, RunSecurityCreateRequest(&out, daemon.SecurityCreateRequest{
+		Title: "t", Scan: "security", Finding: "q.go::BuildQuery::A03",
+	}))
+	assert.Equal(t, "SC-3\tu\tskipped: declined\n", out.String())
+	assert.Equal(t, "security", got.Scan)
+	assert.Equal(t, "q.go::BuildQuery::A03", got.Finding)
+
+	sub, _, err := BuildSecurityCmd().Find([]string{"create"})
+	require.NoError(t, err)
+	assert.NotNil(t, sub.Flags().Lookup("scan"))
+	assert.NotNil(t, sub.Flags().Lookup("finding"))
+
+	require.Error(t, RunSecurityCreateRequest(&out, daemon.SecurityCreateRequest{Title: "t", Finding: "x"}))
+}

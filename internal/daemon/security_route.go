@@ -15,12 +15,22 @@ import (
 type SecurityCreateRequest struct {
 	Title       string `json:"title"`
 	Description string `json:"description,omitempty"`
+	Scan        string `json:"scan,omitempty"`
+	Finding     string `json:"finding,omitempty"`
 }
 
-// SecurityCreateResponse reports the created security ticket.
+// AsFinding is the request as a scan finding, for FileFinding.
+func (r SecurityCreateRequest) AsFinding() FindingRequest {
+	return FindingRequest(r)
+}
+
+// SecurityCreateResponse reports the created security ticket. When Skipped is
+// set nothing was filed and Key names the earlier ticket for the finding.
 type SecurityCreateResponse struct {
-	Key string `json:"key"`
-	URL string `json:"url,omitempty"`
+	Key          string `json:"key"`
+	URL          string `json:"url,omitempty"`
+	Skipped      string `json:"skipped,omitempty"`
+	RegressionOf string `json:"regression_of,omitempty"`
 }
 
 // ValidateSecurityCreate rejects a request no tracker could accept. Trimming
@@ -29,7 +39,7 @@ func ValidateSecurityCreate(req SecurityCreateRequest) error {
 	if strings.TrimSpace(req.Title) == "" {
 		return errors.WithDetails("security title must not be empty")
 	}
-	return nil
+	return validateFindingOrigin(req.Scan, req.Finding)
 }
 
 // handleSecurityCreate files a security ticket on the PM tracker. One JSON arg,
