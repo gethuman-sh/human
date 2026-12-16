@@ -20,8 +20,8 @@ type ScanSchedule struct {
 	Scan  string
 	Every time.Duration
 	// Full is how often a run sweeps the whole codebase. Zero means every run
-	// does, which is also what a scan outside ScopedScans always does. Between
-	// full sweeps a run looks only at what changed since the last run started.
+	// does, which is what a scan outside ScopedScans always does. Between full
+	// sweeps a run looks only at what changed since the last run started.
 	Full time.Duration
 }
 
@@ -37,6 +37,11 @@ var ScheduledScans = []string{"deps", "findbugs", "gardening", "security"}
 // manifests and the registry, and gardening judges the shape of the whole
 // codebase, so neither has a smaller unit to look at.
 var ScopedScans = []string{"findbugs", "security"}
+
+// DefaultFullSweep is how often a scoped scan sweeps everything when full: is
+// left out. A week bounds how long a change a crashed scoped run never read,
+// or code a scoped run had no reason to look at, can go unscanned.
+const DefaultFullSweep = 7 * 24 * time.Hour
 
 // MinScanInterval bounds how often a scan may run. Every run launches a fleet
 // of agents, so a typo such as "1m" for "1h" must fail loudly instead of
@@ -144,7 +149,7 @@ func parseScanEntry(name string, entry *yaml.Node) (ScanSchedule, *Problem) {
 func parseFullInterval(name string, entry *yaml.Node, every time.Duration) (time.Duration, *Problem) {
 	raw := scalarAt(entry, "full")
 	if raw == "" {
-		return 0, nil
+		return defaultFullSweep(name, every), nil
 	}
 	if !contains(ScopedScans, name) {
 		p := scanProblem(name, fmt.Sprintf("scans.%s.full: every %s run already sweeps the whole codebase", name, name),
@@ -163,6 +168,15 @@ func parseFullInterval(name string, entry *yaml.Node, every time.Duration) (time
 		return 0, &p
 	}
 	return full, nil
+}
+
+// defaultFullSweep scopes a scan that can be scoped, with a full sweep a week
+// apart, or on every run when the runs themselves are a week or more apart.
+func defaultFullSweep(name string, every time.Duration) time.Duration {
+	if !contains(ScopedScans, name) {
+		return 0
+	}
+	return max(DefaultFullSweep, every)
 }
 
 func isScheduledScan(name string) bool {

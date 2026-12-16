@@ -39,7 +39,7 @@ func TestScanSchedules_validEntries(t *testing.T) {
 		"1h":     time.Hour,
 	} {
 		doc := scanDoc(t, "scans:\n  findbugs:\n    every: "+raw+"\n")
-		assert.Equal(t, []ScanSchedule{{Scan: "findbugs", Every: want}}, doc.ScanSchedules(), raw)
+		assert.Equal(t, []ScanSchedule{{Scan: "findbugs", Every: want, Full: max(DefaultFullSweep, want)}}, doc.ScanSchedules(), raw)
 		assert.Empty(t, scanProblems(doc), raw)
 	}
 }
@@ -73,6 +73,18 @@ func TestScanSchedules_fullSweepInterval(t *testing.T) {
 	assert.Empty(t, scanProblems(doc))
 }
 
+// Left out, full: scopes findbugs and security with a weekly full sweep, and
+// leaves the scans that cannot be scoped sweeping everything every run.
+func TestScanSchedules_defaultFullSweep(t *testing.T) {
+	doc := scanDoc(t, "scans:\n  findbugs:\n    every: daily\n  security:\n    every: 336h\n  gardening:\n    every: daily\n  deps:\n    every: daily\n")
+	assert.Equal(t, []ScanSchedule{
+		{Scan: "deps", Every: 24 * time.Hour},
+		{Scan: "findbugs", Every: 24 * time.Hour, Full: DefaultFullSweep},
+		{Scan: "gardening", Every: 24 * time.Hour},
+		{Scan: "security", Every: 336 * time.Hour, Full: 336 * time.Hour},
+	}, doc.ScanSchedules())
+}
+
 // A full: the scan cannot keep is refused with a fix, never quietly read as
 // "sweep everything every time".
 func TestScanSchedules_brokenFullIntervalIsAnError(t *testing.T) {
@@ -92,7 +104,7 @@ func TestScanSchedules_brokenFullIntervalIsAnError(t *testing.T) {
 
 func TestScanSchedules_goodEntrySurvivesABadNeighbour(t *testing.T) {
 	doc := scanDoc(t, "scans:\n  brainstorm:\n    every: daily\n  findbugs:\n    every: 24h\n")
-	assert.Equal(t, []ScanSchedule{{Scan: "findbugs", Every: 24 * time.Hour}}, doc.ScanSchedules())
+	assert.Equal(t, []ScanSchedule{{Scan: "findbugs", Every: 24 * time.Hour, Full: DefaultFullSweep}}, doc.ScanSchedules())
 	problems := scanProblems(doc)
 	require.Len(t, problems, 1)
 	assert.Equal(t, "brainstorm", problems[0].Instance)
