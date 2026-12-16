@@ -77,6 +77,9 @@ func ensureScanRunColumns(db *sql.DB) error {
 	for _, stmt := range []string{
 		"ALTER TABLE scan_runs ADD COLUMN commit_sha TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE scan_runs ADD COLUMN full_at TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE scan_runs ADD COLUMN pending_sha TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE scan_runs ADD COLUMN pending_full INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE scan_runs ADD COLUMN pending_at TEXT NOT NULL DEFAULT ''",
 	} {
 		if _, err := db.Exec(stmt); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
 			return errors.WrapWithDetails(err, "add scan run column", "stmt", stmt)
@@ -107,23 +110,75 @@ func (l *SQLiteLedger) LastScanBase(ctx context.Context, project, scan string) (
 	return base, nil
 }
 
-// RecordScanBase records the commit a run started on and, for a full sweep,
-// that the sweep started at. A scoped run keeps the last full sweep's time, so
-// the next full sweep stays due on its own schedule.
-func (l *SQLiteLedger) RecordScanBase(ctx context.Context, project, scan, commit string, full bool, at time.Time) error {
+// PendingBase is what a launched run leaves as the base once it is known to
+// have finished: the commit it started on, whether it swept everything, and
+// when it started.
+type PendingBase struct {
+	Commit string
+	Full   bool
+	At     time.Time
+}
+
+// RecordPendingScanBase records the commit a run starts on. It becomes the
+// base only when the run is known to have finished: a run that stops part-way
+// has not read the changes up to that commit, and a base moved past them would
+// skip them until the next full sweep. A later launch replaces a pending base
+// that was never settled, which leaves the previous base in place.
+func (l *SQLiteLedger) RecordPendingScanBase(ctx context.Context, project, scan, commit string, full bool, at time.Time) error {
 	stamp := at.UTC().Format(time.RFC3339)
-	fullAt := ""
-	if full {
-		fullAt = stamp
-	}
 	_, err := l.db.ExecContext(ctx,
-		`INSERT INTO scan_runs (project, scan, started_at, commit_sha, full_at) VALUES (?, ?, ?, ?, ?)
+		`INSERT INTO scan_runs (project, scan, started_at, pending_sha, pending_full, pending_at) VALUES (?, ?, ?, ?, ?, ?)
 		 ON CONFLICT (project, scan) DO UPDATE SET
-		   commit_sha = excluded.commit_sha,
-		   full_at = CASE WHEN excluded.full_at != '' THEN excluded.full_at ELSE scan_runs.full_at END`,
-		project, scan, stamp, commit, fullAt)
+		   pending_sha = excluded.pending_sha,
+		   pending_full = excluded.pending_full,
+		   pending_at = excluded.pending_at`,
+		project, scan, stamp, commit, full, stamp)
 	if err != nil {
-		return errors.WrapWithDetails(err, "record scan base", "scan", scan)
+		return errors.WrapWithDetails(err, "record pending scan base", "scan", scan)
+	}
+	return nil
+}
+
+// PendingScanBase returns the base of a launched run that is not settled yet,
+// and false when there is none.
+func (l *SQLiteLedger) PendingScanBase(ctx context.Context, project, scan string) (PendingBase, bool, error) {
+	var commit, at string
+	var full bool
+	err := l.db.QueryRowContext(ctx,
+		`SELECT pending_sha, pending_full, pending_at FROM scan_runs WHERE project = ? AND scan = ?`,
+		project, scan).Scan(&commit, &full, &at)
+	if stderrors.Is(err, sql.ErrNoRows) {
+		return PendingBase{}, false, nil
+	}
+	if err != nil {
+		return PendingBase{}, false, errors.WrapWithDetails(err, "read pending scan base", "scan", scan)
+	}
+	if at == "" {
+		return PendingBase{}, false, nil
+	}
+	started, err := time.Parse(time.RFC3339, at)
+	if err != nil {
+		return PendingBase{}, false, errors.WrapWithDetails(err, "parse pending scan base", "scan", scan, "value", at)
+	}
+	return PendingBase{Commit: commit, Full: full, At: started}, true, nil
+}
+
+// SettleScanBase ends a pending base. A run that finished makes it the base,
+// and a finished full sweep is the last full sweep; a run that did not finish
+// leaves the previous base, so the next scoped run reads the changes it
+// missed. Nothing is pending afterwards either way.
+func (l *SQLiteLedger) SettleScanBase(ctx context.Context, project, scan string, finished bool) error {
+	stmt := `UPDATE scan_runs SET pending_sha = '', pending_full = 0, pending_at = ''
+		 WHERE project = ? AND scan = ? AND pending_at != ''`
+	if finished {
+		stmt = `UPDATE scan_runs SET
+		   commit_sha = pending_sha,
+		   full_at = CASE WHEN pending_full = 1 THEN pending_at ELSE full_at END,
+		   pending_sha = '', pending_full = 0, pending_at = ''
+		 WHERE project = ? AND scan = ? AND pending_at != ''`
+	}
+	if _, err := l.db.ExecContext(ctx, stmt, project, scan); err != nil {
+		return errors.WrapWithDetails(err, "settle scan base", "scan", scan)
 	}
 	return nil
 }

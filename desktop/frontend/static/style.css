@@ -489,6 +489,7 @@ body {
 .upkeep-merged .upkeep-what {
   color: var(--done);
 }
+.upkeep-run-stopped .upkeep-what,
 .upkeep-fix-failed .upkeep-what,
 .upkeep-review-failed .upkeep-what,
 .upkeep-deploy-failed .upkeep-what {

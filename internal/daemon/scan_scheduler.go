@@ -56,6 +56,38 @@ type ScanRuns interface {
 	LastScanRun(ctx context.Context, project, scan string) (time.Time, bool, error)
 	RecordScanRun(ctx context.Context, project, scan string, at time.Time) error
 	LastScanBase(ctx context.Context, project, scan string) (findings.ScanBase, error)
+	PendingScanBase(ctx context.Context, project, scan string) (findings.PendingBase, bool, error)
+	SettleScanBase(ctx context.Context, project, scan string, finished bool) error
+	AppendUpkeep(ctx context.Context, e findings.UpkeepEntry) error
+}
+
+// ScanRunEnding is how a launched scan run ended, as far as the daemon knows.
+type ScanRunEnding int
+
+const (
+	// ScanRunEndUnknown: the run is still going, or its ending was never
+	// recorded (the daemon restarted while it ran).
+	ScanRunEndUnknown ScanRunEnding = iota
+	// ScanRunFinished: the agent process exited cleanly.
+	ScanRunFinished
+	// ScanRunStopped: the process failed, or its container was torn down
+	// without the process being seen to finish.
+	ScanRunStopped
+)
+
+// ScanRunEndingOf reads a run's ending from its execution record: how the
+// process ended ("completed" or "failed", empty when nobody saw it end) and
+// what became of its container (empty when it was not torn down). A container
+// torn down with no observed process ending counts as stopped, because
+// nothing shows the scan got to the end.
+func ScanRunEndingOf(process, disposition string) ScanRunEnding {
+	switch {
+	case process == "completed":
+		return ScanRunFinished
+	case process != "" || disposition != "":
+		return ScanRunStopped
+	}
+	return ScanRunEndUnknown
 }
 
 // commitSHA is a full object name. A base read back from the run record ends up
@@ -117,10 +149,15 @@ type ScanSchedulerDeps struct {
 	Running func(agentName string) (bool, error)
 	// Launch starts the scan. since is the commit a scoped run looks back to,
 	// empty for a full sweep.
-	Launch   func(scan, since string) error
-	Now      func() time.Time
-	Interval time.Duration
-	Logger   zerolog.Logger
+	Launch func(scan, since string) error
+	// RunEnding reports how the agent's newest run ended, if that run started
+	// at or after startedBy; an older run, or none, is ScanRunEndUnknown. Nil
+	// leaves every launched run's base pending, so scoped runs keep reading
+	// from the last settled one.
+	RunEnding func(agentName string, startedBy time.Time) ScanRunEnding
+	Now       func() time.Time
+	Interval  time.Duration
+	Logger    zerolog.Logger
 }
 
 // RunScanScheduler launches each scheduled scan when its interval has passed
@@ -177,6 +214,7 @@ func launchIfDue(ctx context.Context, deps ScanSchedulerDeps, runs ScanRuns, pro
 		log.Warn().Msg("scan scheduler: no launcher for this scan")
 		return false
 	}
+	settleScanBase(ctx, deps, runs, project, s.Scan, agent.Name, at, log)
 	last, ran, err := runs.LastScanRun(ctx, project, s.Scan)
 	if err != nil {
 		log.Warn().Err(err).Msg("scan scheduler: cannot read the last run")
@@ -203,6 +241,44 @@ func launchIfDue(ctx context.Context, deps ScanSchedulerDeps, runs ScanRuns, pro
 	}
 	log.Info().Dur("every", s.Every).Bool("scoped", since != "").Msg("scan scheduler: launched scheduled scan")
 	return true
+}
+
+// settleScanBase settles the last launched run's base once its ending is on
+// record. It runs every pass, not only when the next run is due, so the log
+// says a run stopped short soon after it did. A run whose ending never gets
+// recorded stays pending until the next launch replaces it, which keeps the
+// previous base: the safe answer when nobody knows how far the run got.
+func settleScanBase(ctx context.Context, deps ScanSchedulerDeps, runs ScanRuns, project, scan, agentName string, at time.Time, log zerolog.Logger) {
+	if deps.RunEnding == nil {
+		return
+	}
+	pending, ok, err := runs.PendingScanBase(ctx, project, scan)
+	if err != nil {
+		log.Warn().Err(err).Msg("scan scheduler: cannot read the last run's pending commit")
+		return
+	}
+	if !ok {
+		return
+	}
+	ending := deps.RunEnding(agentName, pending.At)
+	if ending == ScanRunEndUnknown {
+		return
+	}
+	finished := ending == ScanRunFinished
+	if err := runs.SettleScanBase(ctx, project, scan, finished); err != nil {
+		log.Warn().Err(err).Msg("scan scheduler: cannot settle the last run's commit")
+		return
+	}
+	if finished {
+		return
+	}
+	log.Warn().Msg("scan scheduler: the last run stopped before finishing; the next run reads its changes too")
+	entry := findings.UpkeepEntry{
+		Project: project, At: at, Area: findings.AreaOf(scan, ""), Scan: scan, Event: findings.EventRunStopped,
+	}
+	if err := runs.AppendUpkeep(ctx, entry); err != nil {
+		log.Warn().Err(err).Msg("scan scheduler: cannot log the stopped run")
+	}
 }
 
 // scheduledSince reads the scoped run's base. A base that cannot be read means

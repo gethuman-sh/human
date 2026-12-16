@@ -4834,10 +4834,13 @@ func launchScan(reg *daemon.ProjectRegistry, scan, since string) error {
 	if since != "" {
 		skill += " --since " + since
 	}
+	// Taken before the launch, so the run's execution record starts at or
+	// after it: that is how the scheduler finds this run's ending.
+	started := time.Now()
 	if err := (dockerAgentLauncher{}).Launch(context.Background(), agentSpec.Name, skill, entry.Dir, entry.Dir, ""); err != nil {
 		return err
 	}
-	recordScanRun(ledgerProject(reg, entry), scan, head, since, time.Now())
+	recordScanRun(ledgerProject(reg, entry), scan, head, since, started)
 	return nil
 }
 
@@ -4852,8 +4855,9 @@ func checkoutHead(dir string) string {
 }
 
 // recordScanRun is best effort: a run that is not recorded only means the
-// scheduler may start the scan again one interval early, and a base that is
-// not recorded only makes the next run a full sweep.
+// scheduler may start the scan again one interval early, and a pending base
+// that is not recorded only leaves the previous base, so the next scoped run
+// reads more than it needs to.
 func recordScanRun(project, scan, head, since string, at time.Time) {
 	full := since == ""
 	ledger, err := findings.Open(findings.DefaultDBPath())
@@ -4862,7 +4866,7 @@ func recordScanRun(project, scan, head, since string, at time.Time) {
 	}
 	defer func() { _ = ledger.Close() }()
 	_ = ledger.RecordScanRun(context.Background(), project, scan, at)
-	_ = ledger.RecordScanBase(context.Background(), project, scan, head, full, at)
+	_ = ledger.RecordPendingScanBase(context.Background(), project, scan, head, full, at)
 	_ = ledger.AppendUpkeep(context.Background(), daemon.ScanRunEntry(project, scan, since, at))
 }
 
@@ -4918,11 +4922,26 @@ func scanSchedulerDeps(reg *daemon.ProjectRegistry, logger zerolog.Logger) daemo
 			return slices.Contains(names, agentName), nil
 		},
 		// The scheduler records the run itself, at the time it decided on.
-		Launch:   func(scan, since string) error { return launchScan(reg, scan, since) },
-		Now:      time.Now,
-		Interval: daemon.ScanSchedulerInterval,
-		Logger:   logger,
+		Launch:    func(scan, since string) error { return launchScan(reg, scan, since) },
+		RunEnding: scanRunEnding,
+		Now:       time.Now,
+		Interval:  daemon.ScanSchedulerInterval,
+		Logger:    logger,
 	}
+}
+
+// scanRunEnding reads how the scan agent's newest run ended from its execution
+// record. A newest run that started before startedBy belongs to an earlier
+// launch, so the launch in question left no record and its ending is unknown.
+func scanRunEnding(agentName string, startedBy time.Time) daemon.ScanRunEnding {
+	execs, err := agent.ListExecutions(agentName)
+	if err != nil || len(execs) == 0 || execs[0].Launch.StartedAt.Before(startedBy) {
+		return daemon.ScanRunEndUnknown
+	}
+	if execs[0].Outcome == nil {
+		return daemon.ScanRunEndUnknown
+	}
+	return daemon.ScanRunEndingOf(execs[0].Outcome.Process, execs[0].Outcome.Disposition)
 }
 
 // sharedFindings is the findings store the board and the upkeep log pass read

@@ -115,6 +115,8 @@ func UpkeepText(scan, event, detail string) string {
 	switch event {
 	case findings.EventRun:
 		return scanName(scan) + ": " + runScope(detail)
+	case findings.EventRunStopped:
+		return scanName(scan) + ": stopped before finishing; the next run covers what it missed"
 	case findings.EventFiled:
 		if of, ok := strings.CutPrefix(detail, "regression of "); ok {
 			return "Filed again: it came back after the fix in " + of

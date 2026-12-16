@@ -192,6 +192,7 @@ func TestUpkeepText(t *testing.T) {
 		{"deps", "run", "full sweep", "Dependency check: checked the whole codebase"},
 		{"gardening", "run", "full sweep", "Gardening scan: checked the whole codebase"},
 		{"custom", "run", "full sweep", "custom scan: checked the whole codebase"},
+		{"findbugs", "run-stopped", "", "Bug scan: stopped before finishing; the next run covers what it missed"},
 		{"findbugs", "filed", "", "Filed"},
 		{"findbugs", "filed", "regression of SC-3", "Filed again: it came back after the fix in SC-3"},
 		{"gardening", "fixed", "refactor/sc-1", "Fix ready for review"},

@@ -73,10 +73,11 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// The events of the upkeep log. A run event belongs to a scan; every other
+// The events of the upkeep log. The run events belong to a scan; every other
 // event belongs to the ticket a scan filed.
 const (
 	EventRun          = "run"
+	EventRunStopped   = "run-stopped"
 	EventFiled        = "filed"
 	EventFixed        = "fixed"
 	EventReviewPassed = "review-passed"
