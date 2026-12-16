@@ -40,12 +40,16 @@ scans:
     every: weekly
   deps:
     every: daily
+  gardening:
+    every: weekly
 ```
 
 The daemon starts each listed scan once its interval has passed since the scan last started, whether that start was scheduled or a button press on the board. It checks every few minutes, launches at most one scan per check, and never starts a scan whose agent is still running. A daemon that was down runs an overdue scan once, not once per missed interval. The last start of each scan is kept in `~/.human/findings.db`.
 
 Scheduling a scan also hands its tickets to the pipeline. Each ticket a scheduled scan files starts its fix without a person, through the same transition a drop on Planning takes: a bug goes to the autofix pipeline, a security finding to the security-fix pipeline. At most 2 scan-filed tickets have a stage running at once; the oldest waiting finding starts when a slot frees. When the review of such a ticket passes, its deploy starts the same way a drop on Done would: draft pull request, machine review loop, CI, merge. A failing review never deploys. A ticket someone moved, stopped or closed is left alone.
 
-`deps` files one ticket per run, "Upgrade dependencies", listing the upgrades it found by version. Its fix run is the dependency pipeline, not autofix: it commits what the project's gate accepts on the branch `deps/<key>` and hands it to review, and from there it ships like any other fix. A run that lands nothing closes its ticket. While a dependency ticket is open, later runs file nothing; once it is closed, the next run files a new one. A scan started by hand from the board, with no schedule, files tickets that wait in Backlog for a person, as before.
+`deps` files one ticket per run, "Upgrade dependencies", listing the upgrades it found by version. Its fix run is the dependency pipeline, not autofix: it commits what the project's gate accepts on the branch `deps/<key>` and hands it to review, and from there it ships like any other fix. A run that lands nothing closes its ticket. While a dependency ticket is open, later runs file nothing; once it is closed, the next run files a new one.
 
-`deps`, `findbugs` and `security` can be scheduled today. A scan is added once what it finds ends up as tickets the pipeline can act on; the others still write a report only. A scan name outside that list, a missing `every:`, an unreadable interval and an interval under an hour are errors in `human config check`, and the entry is not scheduled. Edits take effect on the next check, with no daemon restart. The scheduler works with one registered project, like the scan buttons.
+`gardening` files one ticket per finding it is certain or fairly sure of and that does not depend on another finding. Its fix run is `/human-refactor`, which lands a refactoring only behind a proof that behaviour did not change: tests pinning today's behaviour are committed first, then the refactoring, and the branch goes to review only if the gate passes, the pinning tests are untouched and pass, and coverage of the touched lines did not drop. A refactoring that cannot be proven stops for a person. A scan started by hand from the board, with no schedule, files tickets that wait in Backlog for a person, as before.
+
+`deps`, `findbugs`, `gardening` and `security` can be scheduled today. A scan is added once what it finds ends up as tickets the pipeline can act on; the others still write a report only. A scan name outside that list, a missing `every:`, an unreadable interval and an interval under an hour are errors in `human config check`, and the entry is not scheduled. Edits take effect on the next check, with no daemon restart. The scheduler works with one registered project, like the scan buttons.

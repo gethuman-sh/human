@@ -48,7 +48,7 @@ func TestScanSchedules_validEntries(t *testing.T) {
 // daemon never runs a scan on a schedule nobody wrote.
 func TestScanSchedules_brokenEntriesAreErrorsAndNotScheduled(t *testing.T) {
 	for name, yaml := range map[string]string{
-		"not schedulable":   "scans:\n  gardening:\n    every: daily\n",
+		"not schedulable":   "scans:\n  brainstorm:\n    every: daily\n",
 		"no every":          "scans:\n  findbugs:\n    at: night\n",
 		"scalar entry":      "scans:\n  findbugs: daily\n",
 		"not an interval":   "scans:\n  findbugs:\n    every: often\n",
@@ -65,9 +65,9 @@ func TestScanSchedules_brokenEntriesAreErrorsAndNotScheduled(t *testing.T) {
 }
 
 func TestScanSchedules_goodEntrySurvivesABadNeighbour(t *testing.T) {
-	doc := scanDoc(t, "scans:\n  gardening:\n    every: daily\n  findbugs:\n    every: 24h\n")
+	doc := scanDoc(t, "scans:\n  brainstorm:\n    every: daily\n  findbugs:\n    every: 24h\n")
 	assert.Equal(t, []ScanSchedule{{Scan: "findbugs", Every: 24 * time.Hour}}, doc.ScanSchedules())
 	problems := scanProblems(doc)
 	require.Len(t, problems, 1)
-	assert.Equal(t, "gardening", problems[0].Instance)
+	assert.Equal(t, "brainstorm", problems[0].Instance)
 }

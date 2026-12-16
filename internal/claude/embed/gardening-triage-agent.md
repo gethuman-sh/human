@@ -136,6 +136,7 @@ This removes ALL intermediate dot-files (the survey, the candidates file, pipeli
 
 ### 1. <Title> (C-NNN)
 - **File**: path/to/file.go:42
+- **Symbol**: <the enclosing function, method or type; the file name for a finding about the file as a whole>
 - **Category**: <from the candidate's location line>
 - **Impact**: high
 - **Confidence**: certain / likely / possible

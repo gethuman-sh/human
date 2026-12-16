@@ -805,6 +805,8 @@ func fixPipelineSkill(kind fixPipeline) (skill, identity string) {
 		return "/human-security-fix ", "security"
 	case fixDeps:
 		return "/human-deps ", "deps"
+	case fixRefactor:
+		return "/human-refactor ", "refactor"
 	default:
 		return "/human-autofix ", "fix"
 	}
@@ -3575,6 +3577,7 @@ const (
 	fixBug                         // autofix (/human-autofix)
 	fixSecurity                    // security-fix (/human-security-fix)
 	fixDeps                        // dependency upgrades (/human-deps)
+	fixRefactor                    // a refactoring behind a proof (/human-refactor)
 )
 
 // classifyFixPipeline reports which pipeline owns a ticket, if any — self-planning
@@ -3600,10 +3603,15 @@ func (d BoardTransitionDeps) classifyFixPipeline(ctx context.Context, pmKey stri
 	if p := recordedPipeline(comments); p != fixNone {
 		return p
 	}
-	// A dependency-run ticket is filed as a bug so it shows in the bug pane,
-	// so the scan that filed it decides before the ticket kind does.
-	if scan, _, ok := scanFindingOf(comments); ok && scan == DepsScan {
-		return fixDeps
+	// Dependency and gardening tickets are filed as bugs so they show in the
+	// bug pane, so the scan that filed them decides before the ticket kind does.
+	if scan, _, ok := scanFindingOf(comments); ok {
+		switch scan {
+		case DepsScan:
+			return fixDeps
+		case GardeningScan:
+			return fixRefactor
+		}
 	}
 	if d.Getter != nil {
 		if issue, err := d.Getter.GetIssue(ctx, pmKey); err == nil && issue != nil {

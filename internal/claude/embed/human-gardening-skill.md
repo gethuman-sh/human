@@ -7,6 +7,13 @@ description: Analyze codebase health and suggest refactorings using a multi-agen
 
 Analyze this codebase for structural debt, duplication, complexity hotspots, and hygiene issues using a 4-phase agent pipeline: survey, deep analysis, triage, and optional fix.
 
+## Modes
+
+Read `$ARGUMENTS` first.
+
+- **Scheduled run**: `--file-tickets`. The daemon starts this on the project's `scans:` schedule. Run Phases 1 to 3, then file one ticket per finding (see "Scheduled run: file one ticket per finding") and stop. Never ask the user anything: nobody is there. Each ticket's fix run is `/human-refactor`, which lands the refactoring only behind a behaviour-preservation proof.
+- **Hand run**: anything else. Run every phase below.
+
 ## Phase 1: Survey
 
 Initialize the pipeline, then run the survey agent:
@@ -51,6 +58,8 @@ Task(subagent_type="gardening-triage", model="opus", prompt="Read the survey rep
 
 ## Phase 4: Create Ticket
 
+**Hand run only.**
+
 After the triage report is complete:
 
 1. Read the final gardening report from `.human/gardening/gardening-*.md` (the one just written by triage).
@@ -73,9 +82,26 @@ After the ticket is created, present the user with three choices:
 - **(B) Choose individual fixes**: Present the numbered list of findings. The user picks which ones to fix. Apply each chosen fix using the same test-before/refactor/test-after/lint/commit cycle.
 - **(C) Skip fixes**: No fixes applied now. The user can run `/human-execute <KEY>` later to execute the fix plan from the ticket.
 
+## Scheduled run: file one ticket per finding
+
+Read the final gardening report. File a ticket for each finding that is:
+
+- **Confidence** `certain` or `likely`. A `possible` finding is a guess, and a refactoring nobody is sure is needed is churn.
+- **Independent** `yes`. A finding that depends on another waits: once the one it depends on has shipped, a later run reports it as independent.
+
+```bash
+human bug create "<finding title>" \
+  --scan gardening --finding "<file path>::<symbol>::<category>" \
+  --description "<the finding's entry from the report: file, symbol, category, impact, evidence, why it matters, fix plan, effort>"
+```
+
+The finding identity is the file path, the **Symbol** and the **Category** from the report, never a line number: lines move with every edit above them, and a moved line would file the same finding again. While a finding's ticket is open, or after it was closed without a shipped fix, the command prints `skipped: open` or `skipped: declined` with the earlier ticket's key and files nothing. That is the expected outcome on a repeat run, not an error. If the fix shipped and the finding is back, it is filed as a regression of the earlier ticket.
+
+Report how many tickets were filed and how many skipped, with their keys.
+
 ## After completion
 
-Tell the user:
+In a scheduled run, the report from "Scheduled run: file one ticket per finding" is the whole summary. In a hand run, tell the user:
 - The overall health scorecard grades (A-F per dimension)
 - How many findings were identified (by impact level)
 - The path to the final report

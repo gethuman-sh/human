@@ -180,7 +180,7 @@
       },
       "terminal": true,
       "reopenable": true,
-      "holds": "The no-fix verdict survived the challenge. Clean terminal — no code change is warranted. For a dependency run: nothing landed and the gate passes, recorded as verdict: nothing-landed, and the ticket is closed.",
+      "holds": "The no-fix verdict survived the challenge. Clean terminal — no code change is warranted. For a dependency run: nothing landed and the gate passes, recorded as verdict: nothing-landed, and the ticket is closed. For a refactoring: the code the finding describes is gone, recorded as verdict: finding-gone, and the ticket is closed.",
       "who_may_act": [
         "user"
       ],
@@ -573,11 +573,11 @@
       ],
       "dst": "preflight",
       "actor": "daemon",
-      "runs": "human-autofix | human-deps",
+      "runs": "human-autofix | human-deps | human-refactor",
       "marker": "[human:implementation-started]",
       "guard": "the ticket carries [human:finding] from a scan that is scheduled in the project's .humanconfig scans: section, no stage has touched it, and fewer than ScanFixConcurrency (2) scan-filed tickets have a stage running; the forward transition then classifies it (classifyFixPipeline), so a security ticket runs human-security-fix instead",
       "where": "board_reconcile_scanfix.go reconcileScanFindings (oldest finding first) → cmd/cmddaemon StartScanFix → ApplyTransition Backlog→Planning → launchPlanningOrFix; opt-in by cmd/cmddaemon.scanAutoFixPolicy",
-      "doc": "The scan factory: a ticket a scheduled scan filed is started without a person, through the same transition a drop on Planning takes, so the work gate, the cross-daemon claim and the idempotency guard all apply unchanged. Scheduling the scan is the opt-in; a scan started by hand from the board, with no schedule, leaves its tickets in Backlog for a person. The cap bounds the containers and pull requests one scan can put in flight. A ticket a person or an earlier run moved, stopped or failed is not in Backlog and is never restarted here: retrying is the retry policy's, a stop is the person's. A ticket the scheduled dependency run filed starts the dependency pipeline instead (/human-deps <KEY> --board, [human:pipeline] kind: deps), because classifyFixPipeline reads the scan that filed it before the ticket kind."
+      "doc": "The scan factory: a ticket a scheduled scan filed is started without a person, through the same transition a drop on Planning takes, so the work gate, the cross-daemon claim and the idempotency guard all apply unchanged. Scheduling the scan is the opt-in; a scan started by hand from the board, with no schedule, leaves its tickets in Backlog for a person. The cap bounds the containers and pull requests one scan can put in flight. A ticket a person or an earlier run moved, stopped or failed is not in Backlog and is never restarted here: retrying is the retry policy's, a stop is the person's. A ticket the scheduled dependency run filed starts the dependency pipeline instead (/human-deps <KEY> --board, [human:pipeline] kind: deps), because classifyFixPipeline reads the scan that filed it before the ticket kind. A ticket a scheduled gardening run filed starts the refactoring pipeline (/human-refactor <KEY> --board, kind: refactor) the same way."
     },
     {
       "name": "deps-upgrades-landed",
@@ -606,17 +606,56 @@
       "doc": "Every candidate was deferred by the cooldown or refused by the gate, and the gate passes on the untouched branch. The run records verdict: nothing-landed and closes the ticket, so the next scheduled run, which files recurring, can file a fresh one; refusals are tried again then."
     },
     {
-      "name": "deps-gate-red",
+      "name": "refactor-proven",
+      "src": [
+        "preflight"
+      ],
+      "dst": "handed-off",
+      "actor": "skill",
+      "runs": "human-refactor",
+      "marker": "[human:ready-for-review]",
+      "state_key": "stage.implementation exit=done",
+      "prompt": "human-refactor-skill.md Step 5 case 1",
+      "doc": "The refactoring is proven behaviour-preserving: tests pinning today's behaviour were committed first, the gate passes after, the pinning tests are untouched and pass, and coverage of the touched functions did not drop. The run checks the proof itself rather than trusting the refactorer's report, then hands refactor/<key> to review without `review: inline`, and the daemon chains the reviewer."
+    },
+    {
+      "name": "refactor-unproven",
       "src": [
         "preflight"
       ],
       "dst": "stopped",
       "actor": "skill",
-      "runs": "human-deps",
+      "runs": "human-refactor",
       "marker": "[human:implementation-failed]",
       "state_key": "stage.implementation exit=needs-human-work",
-      "prompt": "human-deps-skill.md Board run: hand the branch on, case 3",
-      "doc": "The gate fails on the branch before any upgrade is applied: the project is broken, not the upgrades, so no upgrade can be proven. The item stops with kind: other, and the stage retry policy applies as to any failed implementation."
+      "prompt": "human-refactor-skill.md Step 5 case 3",
+      "doc": "A proof condition failed twice, or the plan turned out to need a behaviour change. The branch is reset to the pinning commit and the item stops with kind: exhausted-fix-rounds: a refactoring nothing can prove safe does not land."
+    },
+    {
+      "name": "refactor-finding-gone",
+      "src": [
+        "preflight"
+      ],
+      "dst": "resolved-no-fix",
+      "actor": "skill",
+      "runs": "human-refactor",
+      "marker": "[human:no-fix-needed]",
+      "state_key": "stage.implementation exit=done",
+      "prompt": "human-refactor-skill.md Step 5 case 2",
+      "doc": "The code the finding describes is no longer there. The run records verdict: finding-gone and closes the ticket; the findings ledger then reads it as declined, so the same identity is not filed again unless a later fix of it ships and it comes back."
+    },
+    {
+      "name": "baseline-gate-red",
+      "src": [
+        "preflight"
+      ],
+      "dst": "stopped",
+      "actor": "skill",
+      "runs": "human-deps | human-refactor",
+      "marker": "[human:implementation-failed]",
+      "state_key": "stage.implementation exit=needs-human-work",
+      "prompt": "human-deps-skill.md Board run: hand the branch on, case 3; human-refactor-skill.md Step 2 and Step 5 case 3",
+      "doc": "The gate fails on the branch before any change is applied: the project is broken, not the upgrades or the refactoring, so nothing can be proven against it. The item stops with kind: other, and the stage retry policy applies as to any failed implementation."
     },
     {
       "name": "preflight-clear",

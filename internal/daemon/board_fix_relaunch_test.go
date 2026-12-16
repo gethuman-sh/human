@@ -176,8 +176,40 @@ func TestBuildRetry_depsTicketRelaunchesDepsPipeline(t *testing.T) {
 func TestFixPipelineSkill(t *testing.T) {
 	for kind, want := range map[fixPipeline]string{
 		fixBug: "/human-autofix ", fixSecurity: "/human-security-fix ", fixDeps: "/human-deps ",
+		fixRefactor: "/human-refactor ",
 	} {
 		skill, _ := fixPipelineSkill(kind)
 		assert.Equal(t, want, skill)
 	}
+}
+
+// A gardening finding is filed as a bug too, and its fix is a refactoring
+// behind a proof, never autofix.
+func TestClassifyFixPipeline_gardeningFindingIsARefactoring(t *testing.T) {
+	comments := []tracker.Comment{
+		cmt(markerBody(FindingMarker(GardeningScan, "0123456789abcdef", "")), time.Unix(1, 0)),
+	}
+	deps := newDeps(&fakeCommenter{}, &fakeLauncher{}, &fakeDeployer{})
+	deps.Getter = &fakeGetter{issue: &tracker.Issue{Type: "Bug"}}
+	assert.Equal(t, fixRefactor, deps.classifyFixPipeline(context.Background(), "SC-1", comments))
+
+	recorded := []tracker.Comment{cmt(PipelineStartedHeader+"\nkind: refactor", time.Unix(1, 0))}
+	assert.Equal(t, fixRefactor, newDeps(&fakeCommenter{}, &fakeLauncher{}, &fakeDeployer{}).
+		classifyFixPipeline(context.Background(), "SC-1", recorded))
+}
+
+// The first launch out of Backlog, which the scan-fix pass drives, starts the
+// refactoring pipeline for a gardening ticket.
+func TestForwardDrop_gardeningTicketStartsRefactor(t *testing.T) {
+	c := &fakeCommenter{comments: []tracker.Comment{
+		cmt(markerBody(FindingMarker(GardeningScan, "0123456789abcdef", "")), time.Unix(1, 0)),
+	}}
+	l := &fakeLauncher{}
+	deps := newDeps(c, l, &fakeDeployer{})
+	deps.Getter = &fakeGetter{issue: &tracker.Issue{Type: "Bug"}}
+	err := deps.ApplyTransition(context.Background(), BoardTransitionRequest{
+		PMKey: "SC-1", From: BoardBacklog, To: BoardPlanning})
+	require.NoError(t, err)
+	assert.Contains(t, l.prompt, "/human-refactor SC-1 --board")
+	assert.Contains(t, c.added, PipelineStartedHeader+"\nkind: refactor")
 }

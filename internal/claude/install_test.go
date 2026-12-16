@@ -74,6 +74,8 @@ var everyProjectGateFixers = []string{
 	"gardening-triage-agent.md",
 	"deps-recon-agent.md",
 	"deps-upgrader-agent.md",
+	"human-refactorer-agent.md",
+	"human-refactor-skill.md",
 	"human-security-verify-agent.md",
 	"human-bug-fixer-agent.md",
 	"human-bug-verify-agent.md",
@@ -364,6 +366,8 @@ func TestInstall_CreatesNewFiles(t *testing.T) {
 	depsReconAgentPath := filepath.Join(".claude", "agents", "deps-recon.md")
 	depsScanAgentPath := filepath.Join(".claude", "agents", "deps-scan.md")
 	depsUpgraderAgentPath := filepath.Join(".claude", "agents", "deps-upgrader.md")
+	refactorSkillPath := filepath.Join(".claude", "skills", "human-refactor", "SKILL.md")
+	refactorerAgentPath := filepath.Join(".claude", "agents", "human-refactorer.md")
 	autofixSkillPath := filepath.Join(".claude", "skills", "human-autofix", "SKILL.md")
 	bugTriageAgentPath := filepath.Join(".claude", "agents", "human-bug-triage.md")
 	bugFixerAgentPath := filepath.Join(".claude", "agents", "human-bug-fixer.md")
@@ -426,6 +430,8 @@ func TestInstall_CreatesNewFiles(t *testing.T) {
 	assert.Equal(t, expanded(t, depsReconAgentContent), string(fw.files[depsReconAgentPath]))
 	assert.Equal(t, expanded(t, depsScanAgentContent), string(fw.files[depsScanAgentPath]))
 	assert.Equal(t, expanded(t, depsUpgraderAgentContent), string(fw.files[depsUpgraderAgentPath]))
+	assert.Equal(t, expanded(t, refactorSkillContent), string(fw.files[refactorSkillPath]))
+	assert.Equal(t, expanded(t, refactorerAgentContent), string(fw.files[refactorerAgentPath]))
 	assert.Equal(t, expanded(t, autofixSkillContent), string(fw.files[autofixSkillPath]))
 	assert.Equal(t, expanded(t, bugTriageAgentContent), string(fw.files[bugTriageAgentPath]))
 	assert.Equal(t, expanded(t, bugFixerAgentContent), string(fw.files[bugFixerAgentPath]))

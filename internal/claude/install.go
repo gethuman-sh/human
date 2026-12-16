@@ -175,6 +175,12 @@ var depsScanAgentContent []byte
 //go:embed embed/deps-upgrader-agent.md
 var depsUpgraderAgentContent []byte
 
+//go:embed embed/human-refactor-skill.md
+var refactorSkillContent []byte
+
+//go:embed embed/human-refactorer-agent.md
+var refactorerAgentContent []byte
+
 //go:embed embed/gardening-survey-agent.md
 var gardeningSurveyAgentContent []byte
 
@@ -341,6 +347,8 @@ func Install(w io.Writer, fw FileWriter, personal bool) error {
 		{content: depsReconAgentContent, relPath: filepath.Join("agents", "deps-recon.md")},
 		{content: depsScanAgentContent, relPath: filepath.Join("agents", "deps-scan.md")},
 		{content: depsUpgraderAgentContent, relPath: filepath.Join("agents", "deps-upgrader.md")},
+		{content: refactorSkillContent, relPath: filepath.Join("skills", "human-refactor", "SKILL.md")},
+		{content: refactorerAgentContent, relPath: filepath.Join("agents", "human-refactorer.md")},
 		{content: autofixSkillContent, relPath: filepath.Join("skills", "human-autofix", "SKILL.md")},
 		{content: bugTriageAgentContent, relPath: filepath.Join("agents", "human-bug-triage.md")},
 		{content: preflightAgentContent, relPath: filepath.Join("agents", "human-preflight.md")},

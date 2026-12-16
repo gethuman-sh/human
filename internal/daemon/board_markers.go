@@ -426,6 +426,8 @@ func recordedPipeline(comments []tracker.Comment) fixPipeline {
 		return fixSecurity
 	case "deps":
 		return fixDeps
+	case "refactor":
+		return fixRefactor
 	default:
 		return fixNone
 	}

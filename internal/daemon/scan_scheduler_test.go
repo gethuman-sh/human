@@ -205,3 +205,9 @@ func TestScanAgentFor_depsFilesTheTicketOnly(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "/human-deps --file-ticket", a.Skill)
 }
+
+func TestScanAgentFor_gardeningFilesTicketsOnly(t *testing.T) {
+	a, ok := ScanAgentFor(GardeningScan)
+	require.True(t, ok)
+	assert.Equal(t, "/human-gardening --file-tickets", a.Skill)
+}

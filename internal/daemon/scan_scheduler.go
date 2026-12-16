@@ -29,7 +29,14 @@ var scanAgents = map[string]ScanAgent{
 	// The scheduled dependency run only files its one ticket; the upgrades are
 	// that ticket's fix run, so they go through review and the PR like any fix.
 	DepsScan: {Name: "findupgrades", Skill: "/human-deps --file-ticket"},
+	// Each gardening finding is its own ticket, fixed by /human-refactor
+	// behind a behaviour-preservation proof.
+	GardeningScan: {Name: "gardening", Skill: "/human-gardening --file-tickets"},
 }
+
+// GardeningScan is the gardening run's scan name. Its tickets are fixed by
+// the refactoring pipeline, not by autofix.
+const GardeningScan = "gardening"
 
 // DepsScan is the dependency run's scan name. Its ticket is fixed by the
 // dependency pipeline, not by autofix.
