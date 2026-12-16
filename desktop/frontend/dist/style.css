@@ -425,6 +425,68 @@ body {
   display: none;
 }
 
+/* With an upkeep log, a fourth row under the three spans the trays and the
+   Fix columns; Deploy keeps its full height beside all four. */
+.bugs-view.has-upkeep {
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.8fr);
+  grid-template-areas:
+    "bug-grid bug-fix deploy"
+    "sec-grid sec-fix deploy"
+    "gard-grid gard-fix deploy"
+    "upkeep upkeep deploy";
+}
+.upkeep-log {
+  grid-area: upkeep;
+}
+.upkeep-records {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-left: 12px;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: normal;
+}
+.upkeep-record {
+  opacity: 0.8;
+  white-space: nowrap;
+}
+.upkeep-entries {
+  list-style: none;
+  margin: 0;
+  padding: 4px 8px;
+  overflow-y: auto;
+  font-size: 12px;
+}
+.upkeep-entry {
+  display: flex;
+  gap: 8px;
+  padding: 2px 0;
+  min-width: 0;
+}
+.upkeep-when {
+  flex: 0 0 64px;
+  opacity: 0.6;
+}
+.upkeep-area {
+  flex: 0 0 110px;
+  opacity: 0.75;
+}
+.upkeep-what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.upkeep-merged .upkeep-what {
+  color: var(--done);
+}
+.upkeep-fix-failed .upkeep-what,
+.upkeep-review-failed .upkeep-what,
+.upkeep-deploy-failed .upkeep-what {
+  color: var(--failed);
+}
+
 /* Place each half's columns and the shared full-height Deploy into their grid
    areas (DOM order is then irrelevant). */
 .bug-grid-col {

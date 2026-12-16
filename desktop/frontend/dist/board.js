@@ -13,6 +13,7 @@ import { applyNotMineOpacity } from "./appearance.js";
 import { boardTitle, landingView, viewHidden } from "./board-mode.js";
 import { initPermissions } from "./permissions.js";
 import { bugsHeaderHTML, securityHeaderHTML, gardeningHeaderHTML, scheduleHTML, isUpkeepScan, BUGS_ROW_SCANS, SECURITY_ROW_SCANS, GARDENING_ROW_SCANS, } from "./board-findbugs.js";
+import { upkeepHTML } from "./board-upkeep.js";
 import { initMockupsView, showMockups, setPendingMockupSlug, setChosenMockup, } from "./mockupsview.js";
 import { initSettingsView, showSettings, settingsIndex, saveSetting, setPaletteOpener, setActiveSection, } from "./settingsview.js";
 import { initPalette, openPalette, isPaletteChord } from "./palette.js";
@@ -829,6 +830,12 @@ function renderBugs() {
     // ships every ready defect at once. The Gardening row's tickets are shipped
     // by the machine after their review, so the control does not count them.
     host.appendChild(renderDeployControl("defects"));
+    // The log sits under the three rows, so the record of what the scans did is
+    // read in the same place as the work they filed.
+    const upkeep = upkeepHTML(current.upkeep, Date.now());
+    host.classList.toggle("has-upkeep", upkeep !== "");
+    if (upkeep)
+        host.insertAdjacentHTML("beforeend", upkeep);
     restoreColumnScroll(host, scrollByStage);
 }
 // renderFixSection appends one half's grid + Fix column to the host. The shared

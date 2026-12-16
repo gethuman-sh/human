@@ -31,6 +31,7 @@ import {
   GARDENING_ROW_SCANS,
   type ScanStatus,
 } from "./board-findbugs.js";
+import { upkeepHTML, type UpkeepView } from "./board-upkeep.js";
 import {
   initMockupsView,
   showMockups,
@@ -286,6 +287,9 @@ interface BoardData {
   // Each scheduled scan's interval and runs, for the Bugs pane's row headers.
   // Absent when nothing is scheduled or the daemon predates it.
   scans?: ScanStatus[];
+  // The scan factory's log and each area's record, for the Bugs pane. Absent
+  // when nothing was ever logged or the daemon predates it.
+  upkeep?: UpkeepView;
 }
 
 
@@ -1396,6 +1400,11 @@ function renderBugs(): void {
   // ships every ready defect at once. The Gardening row's tickets are shipped
   // by the machine after their review, so the control does not count them.
   host.appendChild(renderDeployControl("defects"));
+  // The log sits under the three rows, so the record of what the scans did is
+  // read in the same place as the work they filed.
+  const upkeep = upkeepHTML(current.upkeep, Date.now());
+  host.classList.toggle("has-upkeep", upkeep !== "");
+  if (upkeep) host.insertAdjacentHTML("beforeend", upkeep);
   restoreColumnScroll(host, scrollByStage);
 }
 
