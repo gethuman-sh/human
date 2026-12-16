@@ -2272,6 +2272,7 @@ func boardViewFunc(fetch func() ([]daemon.TrackerIssuesResult, error), doctor *d
 		attachActivity(ctx, reg, &view, logger)
 		rememberBoardView(cache, project, view, logger)
 		daemon.MarkAgentProgress(view.Cards, progress(), daemonID, time.Now())
+		view.Scans = boardScanStatuses(ctx, reg)
 		return view, nil
 	}
 }
@@ -4888,6 +4889,43 @@ func scanSchedulerDeps(reg *daemon.ProjectRegistry, logger zerolog.Logger) daemo
 		Interval: daemon.ScanSchedulerInterval,
 		Logger:   logger,
 	}
+}
+
+// boardScanRuns is the run record the board reads on every refresh, opened once
+// rather than per refresh. A failed open is retried on the next refresh.
+var boardScanRuns struct {
+	sync.Mutex
+	ledger *findings.SQLiteLedger
+}
+
+// boardScanStatuses is the scheduled scans of the sole project with their runs,
+// for the Bugs pane's row headers. Nil when nothing is scheduled or the
+// project cannot be resolved: the headers then show no schedule.
+func boardScanStatuses(ctx context.Context, reg *daemon.ProjectRegistry) []daemon.ScanStatus {
+	entry, err := reg.SoleEntry()
+	if err != nil {
+		return nil
+	}
+	doc, err := config.Load(entry.Dir)
+	if err != nil {
+		return nil
+	}
+	schedules := doc.ScanSchedules()
+	if len(schedules) == 0 {
+		return nil
+	}
+	boardScanRuns.Lock()
+	defer boardScanRuns.Unlock()
+	if boardScanRuns.ledger == nil {
+		if ledger, err := findings.Open(findings.DefaultDBPath()); err == nil {
+			boardScanRuns.ledger = ledger
+		}
+	}
+	var runs daemon.ScanRuns
+	if boardScanRuns.ledger != nil {
+		runs = boardScanRuns.ledger
+	}
+	return daemon.ScanStatuses(ctx, runs, ledgerProject(reg, entry), schedules)
 }
 
 // mockupsDirName is the project-relative directory every mockup group lives

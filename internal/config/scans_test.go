@@ -71,3 +71,18 @@ func TestScanSchedules_goodEntrySurvivesABadNeighbour(t *testing.T) {
 	require.Len(t, problems, 1)
 	assert.Equal(t, "brainstorm", problems[0].Instance)
 }
+
+func TestFormatScanInterval_readsBackAsWritten(t *testing.T) {
+	for in, want := range map[time.Duration]string{
+		24 * time.Hour:     "daily",
+		7 * 24 * time.Hour: "weekly",
+		12 * time.Hour:     "12h",
+		90 * time.Minute:   "1h30m",
+		45 * time.Second:   "45s",
+	} {
+		assert.Equal(t, want, FormatScanInterval(in))
+		back, err := ParseScanInterval(want)
+		require.NoError(t, err)
+		assert.Equal(t, in, back)
+	}
+}

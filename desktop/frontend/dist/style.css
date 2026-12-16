@@ -1493,6 +1493,24 @@ body {
   color: var(--accent);
 }
 
+/* The schedule of the scans that file into a row: muted, and the first thing
+   to give way when the header is narrow. */
+.scan-schedule {
+  margin-left: 8px;
+  font-size: 11px;
+  opacity: 0.65;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Which scan filed a card. Quieter than the state badges beside it. */
+.badge.origin {
+  opacity: 0.7;
+  font-weight: normal;
+}
+
 .findbugs-hunting,
 .findsecurity-hunting {
   margin-left: auto;

@@ -536,3 +536,11 @@ func TestCompose_NoPMTrackerMakesNoFlowClaim(t *testing.T) {
 	assert.Nil(t, view.Flow, "a board with no PM tracker knows nothing about flow")
 	assert.NotEmpty(t, view.Notice)
 }
+
+func TestCompose_ScanCopied(t *testing.T) {
+	view := Compose([]daemon.TrackerIssuesResult{pmResult(
+		[]tracker.Issue{{Key: "SC-1", Title: "filed by a scan"}},
+		map[string]daemon.BoardCard{"SC-1": {Stage: daemon.BoardBacklog, Scan: "gardening"}},
+	)}, true)
+	assert.Equal(t, "gardening", cardByKey(t, view, "SC-1").Scan)
+}

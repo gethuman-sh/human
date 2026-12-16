@@ -194,6 +194,12 @@ func untouchedBacklog(card ReconcileCard) bool {
 }
 
 // scanFindingOf reads the [human:finding] record a scan left on its ticket.
+// filingScan is the scan that filed the ticket, or "" for one a person filed.
+func filingScan(comments []tracker.Comment) string {
+	scan, _, _ := scanFindingOf(comments)
+	return scan
+}
+
 func scanFindingOf(comments []tracker.Comment) (scan string, filed time.Time, ok bool) {
 	for _, c := range comments {
 		m, parsed := marker.ParseBody(c.Body)

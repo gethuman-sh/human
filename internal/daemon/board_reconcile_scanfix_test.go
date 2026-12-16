@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/gethuman-sh/human/errors"
+	"github.com/gethuman-sh/human/internal/tracker"
 )
 
 func scanFiled(key, scan string, filed time.Time, more ...string) ReconcileCard {
@@ -198,4 +199,18 @@ func TestScanStartMemory_nilRemembersNothing(t *testing.T) {
 	var m *ScanStartMemory
 	m.mark("SC-1/fix", scanBase)
 	assert.False(t, m.recent("SC-1/fix", scanBase))
+}
+
+// The board names the scan that filed a card, at every stage, and nothing for
+// a card a person filed.
+func TestDeriveBoardCard_carriesFilingScan(t *testing.T) {
+	waiting := scanFiled("SC-1", "deps", scanBase)
+	assert.Equal(t, "deps", DeriveBoardCard(waiting.Comments, tracker.CategoryUnstarted, false).Scan)
+
+	running := scanFiled("SC-2", "gardening", scanBase, "[human:implementation-started]")
+	derived := DeriveBoardCard(running.Comments, tracker.CategoryUnstarted, false)
+	assert.Equal(t, BoardImplementation, derived.Stage)
+	assert.Equal(t, "gardening", derived.Scan)
+
+	assert.Empty(t, DeriveBoardCard(nil, tracker.CategoryUnstarted, false).Scan)
 }

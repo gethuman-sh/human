@@ -45,6 +45,25 @@ func ParseScanInterval(value string) (time.Duration, error) {
 	return time.ParseDuration(strings.TrimSpace(value))
 }
 
+// FormatScanInterval spells an interval the way ParseScanInterval reads it,
+// so the board shows what the person wrote in .humanconfig.
+func FormatScanInterval(d time.Duration) string {
+	switch d {
+	case 24 * time.Hour:
+		return "daily"
+	case 7 * 24 * time.Hour:
+		return "weekly"
+	}
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
+	if strings.HasSuffix(s, "h0m") {
+		s = strings.TrimSuffix(s, "0m")
+	}
+	return s
+}
+
 // ScanSchedules returns the valid entries of the scans: section, sorted by
 // scan name. Invalid entries are left out here and reported by Validate, so
 // the scheduler never runs a scan on a schedule the person did not write.

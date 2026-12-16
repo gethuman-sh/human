@@ -211,3 +211,21 @@ func TestScanAgentFor_gardeningFilesTicketsOnly(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "/human-gardening --file-tickets", a.Skill)
 }
+
+func TestScanStatuses(t *testing.T) {
+	last := time.Date(2026, 12, 16, 6, 0, 0, 0, time.UTC)
+	schedules := []config.ScanSchedule{{Scan: "deps", Every: 24 * time.Hour}, {Scan: "findbugs", Every: 12 * time.Hour}}
+	runs := &fakeScanRuns{last: map[string]time.Time{"deps": last}}
+
+	got := ScanStatuses(context.Background(), runs, "", schedules)
+	assert.Equal(t, []ScanStatus{
+		{Scan: "deps", Every: "daily", LastRun: "2026-12-16T06:00:00Z", NextRun: "2026-12-17T06:00:00Z"},
+		{Scan: "findbugs", Every: "12h"},
+	}, got)
+
+	// Without the run record the schedules still show, without times.
+	assert.Equal(t, []ScanStatus{{Scan: "deps", Every: "daily"}, {Scan: "findbugs", Every: "12h"}},
+		ScanStatuses(context.Background(), nil, "", schedules))
+	assert.Equal(t, []ScanStatus{{Scan: "deps", Every: "daily"}, {Scan: "findbugs", Every: "12h"}},
+		ScanStatuses(context.Background(), &fakeScanRuns{readErr: assert.AnError}, "", schedules))
+}

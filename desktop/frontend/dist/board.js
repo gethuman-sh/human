@@ -12,7 +12,7 @@ import { celebrateDrop, ghostTilt, initFancy, isThemeToggleChord, toggleTheme, t
 import { applyNotMineOpacity } from "./appearance.js";
 import { boardTitle, landingView, viewHidden } from "./board-mode.js";
 import { initPermissions } from "./permissions.js";
-import { bugsHeaderHTML, securityHeaderHTML, gardeningHeaderHTML } from "./board-findbugs.js";
+import { bugsHeaderHTML, securityHeaderHTML, gardeningHeaderHTML, scheduleHTML, isUpkeepScan, BUGS_ROW_SCANS, SECURITY_ROW_SCANS, GARDENING_ROW_SCANS, } from "./board-findbugs.js";
 import { initMockupsView, showMockups, setPendingMockupSlug, setChosenMockup, } from "./mockupsview.js";
 import { initSettingsView, showSettings, settingsIndex, saveSetting, setPaletteOpener, setActiveSection, } from "./settingsview.js";
 import { initPalette, openPalette, isPaletteChord } from "./palette.js";
@@ -707,6 +707,16 @@ const BUG_RUNNING_LABELS = { ...RUNNING_LABELS, implementation: "fixing…" };
 // in the Fix column until deployed).
 function renderBugCard(card) {
     const el = renderCard(card);
+    if (card.scan) {
+        const meta = el.querySelector(".card-meta");
+        if (meta) {
+            const chip = document.createElement("span");
+            chip.className = "badge origin";
+            chip.title = `Filed by the ${card.scan} scan`;
+            chip.textContent = card.scan;
+            meta.append(chip);
+        }
+    }
     if (card.state === "running" && card.stage === "implementation") {
         const info = badgeInfo(card, Date.now(), BUG_RUNNING_LABELS);
         // badge() rendered the same info.cls, so this finds the badge the board just
@@ -751,12 +761,14 @@ function renderBugCard(card) {
     return el;
 }
 const bugSection = {
-    match: (c) => !!c.bug,
+    // Dependency and gardening tickets are filed bug-typed but are upkeep, so
+    // the Gardening row claims them instead.
+    match: (c) => !!c.bug && !isUpkeepScan(c.scan),
     gridStage: "bugs:grid",
     fixStage: "bugs:fix",
     gridColClass: "bug-grid-col",
     fixColClass: "bug-fix-col",
-    headerHTML: (count) => bugsHeaderHTML(findbugsHunting, count),
+    headerHTML: (count) => bugsHeaderHTML(findbugsHunting, count, scheduleHTML(current.scans, BUGS_ROW_SCANS, Date.now())),
     wireHeader: (gridCol) => {
         gridCol.querySelector(".add-card").addEventListener("click", () => showBugModal());
         gridCol.querySelector(".findbugs-btn")?.addEventListener("click", () => void startFindbugs());
@@ -771,7 +783,7 @@ const securitySection = {
     fixStage: "security:fix",
     gridColClass: "security-grid-col",
     fixColClass: "security-fix-col",
-    headerHTML: (count) => securityHeaderHTML(securityHunting, count),
+    headerHTML: (count) => securityHeaderHTML(securityHunting, count, scheduleHTML(current.scans, SECURITY_ROW_SCANS, Date.now())),
     wireHeader: (gridCol) => {
         gridCol.querySelector(".add-card").addEventListener("click", () => showSecurityModal());
         gridCol.querySelector(".findsecurity-btn")?.addEventListener("click", () => void startFindsecurity());
@@ -781,26 +793,27 @@ const securitySection = {
     dropTarget: "security-fix",
 };
 // gardeningSection is the board's third row (SC-1638): same pane + Fix-column
-// grammar as Bugs and Security, but deliberately inert. `match` never claims a
-// card, so the grid renders empty and the count stays 0; `wireHeader` is a
-// no-op (the header has no sweep or quick-add); and `dropTarget` is a value no
-// drop gate recognizes, so dropAllowed() rejects every drop on its Fix column.
-// Wiring findings, a sweep, and drops into this row is a follow-up.
+// grammar as Bugs and Security. It holds the tickets the scheduled gardening
+// and dependency runs file, which the machine starts, reviews and ships on its
+// own. `wireHeader` is a no-op (the header has no sweep or quick-add), and
+// `dropTarget` is a value no drop gate recognizes, so dropAllowed() rejects
+// every drop on its Fix column: the bug-fix gesture would start autofix, which
+// is the wrong pipeline for an upgrade or a refactoring.
 const gardeningSection = {
-    match: () => false,
+    match: (c) => isUpkeepScan(c.scan),
     gridStage: "gardening:grid",
     fixStage: "gardening:fix",
     gridColClass: "gardening-grid-col",
     fixColClass: "gardening-fix-col",
-    headerHTML: (count) => gardeningHeaderHTML(count),
+    headerHTML: (count) => gardeningHeaderHTML(count, scheduleHTML(current.scans, GARDENING_ROW_SCANS, Date.now())),
     wireHeader: () => { },
     emptyText: "No gardening items",
     pending: () => [],
     dropTarget: "gardening-fix",
 };
 // renderBugs paints the three rows of the Bugs & Security view top-to-bottom:
-// bugs, security, then the inert Gardening row (SC-1638). Every reconcile
-// rebuilds all three from the same card list.
+// bugs, security, then the Gardening row (SC-1638). Every reconcile rebuilds
+// all three from the same card list.
 function renderBugs() {
     const host = document.getElementById("bugs");
     if (!host)
@@ -813,8 +826,8 @@ function renderBugs() {
     // One Deploy control spans all three rows at full height (CSS grid area
     // "deploy"). It ships fixed bugs AND vulnerabilities: the drop is kind-
     // agnostic (a ready card of either kind transitions to done), and the click
-    // ships every ready defect at once. The Gardening row is inert, so it never
-    // contributes a ready card here.
+    // ships every ready defect at once. The Gardening row's tickets are shipped
+    // by the machine after their review, so the control does not count them.
     host.appendChild(renderDeployControl("defects"));
     restoreColumnScroll(host, scrollByStage);
 }

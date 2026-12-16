@@ -54,6 +54,26 @@ type ScanRuns interface {
 	RecordScanRun(ctx context.Context, project, scan string, at time.Time) error
 }
 
+// ScanStatuses reports each schedule with its last start and when it is next
+// due, in schedule order. A scan that never ran is due now and has no NextRun.
+// With no run record (runs nil, or a read that fails) the schedules still show,
+// without times: the board can say what is scheduled even when it cannot say
+// when it last ran.
+func ScanStatuses(ctx context.Context, runs ScanRuns, project string, schedules []config.ScanSchedule) []ScanStatus {
+	out := make([]ScanStatus, 0, len(schedules))
+	for _, s := range schedules {
+		st := ScanStatus{Scan: s.Scan, Every: config.FormatScanInterval(s.Every)}
+		if runs != nil {
+			if last, ok, err := runs.LastScanRun(ctx, project, s.Scan); err == nil && ok {
+				st.LastRun = last.UTC().Format(time.RFC3339)
+				st.NextRun = last.Add(s.Every).UTC().Format(time.RFC3339)
+			}
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
 // ScanSchedulerDeps are the scheduler's collaborators.
 type ScanSchedulerDeps struct {
 	// Schedules reads the project's scans: section and the namespace its runs

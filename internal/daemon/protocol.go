@@ -315,6 +315,10 @@ type BoardViewCard struct {
 	// ([human:related] found/none). The Bugs pane suppresses the on-demand
 	// "Find related work" menu item when true (SC-2405).
 	HasRelatedRecord bool `json:"hasRelatedRecord,omitempty"`
+	// Scan names the scan that filed the ticket; empty for a ticket a person
+	// filed. The Bugs pane shows it on the card and routes dependency and
+	// gardening tickets to the Gardening row.
+	Scan string `json:"scan,omitempty"`
 	// TBACount is how many unanswered [TBA:] gaps the idea's drafted
 	// description still carries (SC-4608). Zero on every non-idea card and on
 	// an idea nothing has drafted yet; the card face renders nothing for zero.
@@ -442,6 +446,11 @@ type BoardView struct {
 	// asserting either state from stale cards is the confident-but-wrong answer
 	// this signal exists to avoid.
 	Flow *BoardFlow `json:"flow,omitempty"`
+	// Scans is each scheduled scan's schedule and runs, for the Bugs pane's
+	// row headers. Filled by the daemon's board route, never by Compose: the
+	// run record lives on the daemon's machine. Absent when nothing is
+	// scheduled or the daemon predates it.
+	Scans []ScanStatus `json:"scans,omitempty"`
 }
 
 // Board flow states — whether the PIPELINE is producing, as distinct from
@@ -462,6 +471,19 @@ const (
 	// so idle and stalled cannot be told apart. Said plainly rather than guessed.
 	BoardFlowUnknown = "unknown"
 )
+
+// ScanStatus is one scheduled scan's schedule and runs.
+type ScanStatus struct {
+	Scan string `json:"scan"`
+	// Every is the interval as .humanconfig spells it in Go duration form.
+	Every string `json:"every"`
+	// LastRun is the RFC3339 instant the scan last started, by schedule or by
+	// hand; empty when it never ran.
+	LastRun string `json:"lastRun,omitempty"`
+	// NextRun is the RFC3339 instant the scan becomes due; empty when it is
+	// due now, which the scheduler answers within ScanSchedulerInterval.
+	NextRun string `json:"nextRun,omitempty"`
+}
 
 // BoardFlow reports whether the pipeline as a whole is producing anything.
 //

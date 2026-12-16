@@ -44,6 +44,9 @@ type BoardCard struct {
 	// suppress the on-demand "Find related work" card menu item — an incomplete
 	// record does not set it, so a died-halfway run stays re-runnable (SC-2405).
 	HasRelatedRecord bool `json:"has_related_record,omitempty"`
+	// Scan names the scan that filed the ticket, from its [human:finding]
+	// record; empty for a ticket a person filed.
+	Scan string `json:"scan,omitempty"`
 	// TBACount is how many unanswered [TBA:] gaps the idea's drafted
 	// description still carries (SC-4608). Zero on every non-idea card and on
 	// an idea nothing has drafted yet; the card face renders nothing for zero.
@@ -256,11 +259,13 @@ func DeriveBoardCard(comments []tracker.Comment, statusType tracker.Category, is
 		// No pipeline activity yet: the open ticket waits in Backlog.
 		card := cardAt(atStage(BoardBacklog))
 		card.HasPlan, card.HasRelatedRecord = hasPlan, hasRelated
+		card.Scan = filingScan(comments)
 		return card
 	}
 
 	card := cardAt(placed)
 	card.HasPlan, card.HasRelatedRecord = hasPlan, hasRelated
+	card.Scan = filingScan(comments)
 	card.StageEnteredAt, card.StageDaemonID = latest.Created, ParseDaemonID(latest.Body)
 	// card.Stage, not furthest: a superseded placement (SC-910) can move the
 	// card to a stage other than the one stageRank found furthest, and the
