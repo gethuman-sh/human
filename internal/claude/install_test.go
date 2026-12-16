@@ -72,6 +72,8 @@ var everyProjectGateFixers = []string{
 	"human-deploy-fixer-agent.md",
 	"human-gardening-skill.md",
 	"gardening-triage-agent.md",
+	"deps-recon-agent.md",
+	"deps-upgrader-agent.md",
 	"human-security-verify-agent.md",
 	"human-bug-fixer-agent.md",
 	"human-bug-verify-agent.md",
@@ -358,6 +360,10 @@ func TestInstall_CreatesNewFiles(t *testing.T) {
 	gardeningComplexityAgentPath := filepath.Join(".claude", "agents", "gardening-complexity.md")
 	gardeningHygieneAgentPath := filepath.Join(".claude", "agents", "gardening-hygiene.md")
 	gardeningTriageAgentPath := filepath.Join(".claude", "agents", "gardening-triage.md")
+	depsSkillPath := filepath.Join(".claude", "skills", "human-deps", "SKILL.md")
+	depsReconAgentPath := filepath.Join(".claude", "agents", "deps-recon.md")
+	depsScanAgentPath := filepath.Join(".claude", "agents", "deps-scan.md")
+	depsUpgraderAgentPath := filepath.Join(".claude", "agents", "deps-upgrader.md")
 	autofixSkillPath := filepath.Join(".claude", "skills", "human-autofix", "SKILL.md")
 	bugTriageAgentPath := filepath.Join(".claude", "agents", "human-bug-triage.md")
 	bugFixerAgentPath := filepath.Join(".claude", "agents", "human-bug-fixer.md")
@@ -416,6 +422,10 @@ func TestInstall_CreatesNewFiles(t *testing.T) {
 	assert.Equal(t, expanded(t, gardeningComplexityAgentContent), string(fw.files[gardeningComplexityAgentPath]))
 	assert.Equal(t, expanded(t, gardeningHygieneAgentContent), string(fw.files[gardeningHygieneAgentPath]))
 	assert.Equal(t, expanded(t, gardeningTriageAgentContent), string(fw.files[gardeningTriageAgentPath]))
+	assert.Equal(t, expanded(t, depsSkillContent), string(fw.files[depsSkillPath]))
+	assert.Equal(t, expanded(t, depsReconAgentContent), string(fw.files[depsReconAgentPath]))
+	assert.Equal(t, expanded(t, depsScanAgentContent), string(fw.files[depsScanAgentPath]))
+	assert.Equal(t, expanded(t, depsUpgraderAgentContent), string(fw.files[depsUpgraderAgentPath]))
 	assert.Equal(t, expanded(t, autofixSkillContent), string(fw.files[autofixSkillPath]))
 	assert.Equal(t, expanded(t, bugTriageAgentContent), string(fw.files[bugTriageAgentPath]))
 	assert.Equal(t, expanded(t, bugFixerAgentContent), string(fw.files[bugFixerAgentPath]))

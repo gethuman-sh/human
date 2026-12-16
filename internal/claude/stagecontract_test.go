@@ -257,6 +257,7 @@ var policyTopTier = map[string]string{
 	"brainstorm-triage":     "finding verdicts",
 	"findbugs-triage":       "finding verdicts",
 	"security-triage":       "finding verdicts",
+	"deps-upgrader":         "finding verdicts (validates the scanner fleet before acting on it)",
 	"human-second-opinion":  "adversarial challenges",
 	"human-verdict-skeptic": "adversarial challenges",
 }

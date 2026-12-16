@@ -317,6 +317,7 @@ This writes skill and agent files to `.claude/` in the current directory. Re-run
 | `/human-findbugs` | Multi-agent pipeline to find logic errors, race conditions, and security issues |
 | `/human-security` | Deep security audit with attack chain analysis and OWASP Top 10 coverage |
 | `/human-gardening` | Multi-agent pipeline for codebase health analysis, refactoring triage, and automated fixes |
+| `/human-deps` | Finds vulnerable and outdated dependencies in every manager the project uses, in any language, and commits the upgrades the project's own gate accepts. Fresh releases wait out a 7-day cooldown, breaking changes get a bounded migration attempt, and refused upgrades go to the fix pipeline |
 | `/human-features` | Generate `FEATURE.json` — a grouped, human-readable map of what the codebase can do, with per-feature tickets and recent-change markers |
 | `/human-mockups` | Create annotated static HTML mockups exploring N distinct UI options for a feature, matched to the project's real look; iterate any option into variation groups (`--variation`) and mark a winner the board hands to planning/execution |
 
