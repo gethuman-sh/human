@@ -1001,6 +1001,7 @@ func runDaemonForeground(cmd *cobra.Command, addr, chromeAddr, proxyAddr string,
 		defer cancel()
 		return (&dockerAgentCleaner{}).DeleteAgent(stopCtx, agentName)
 	}
+	go daemon.RunScanScheduler(ctx, scanSchedulerDeps(ds.srv.Projects, logger))
 	go daemon.RunBoardReconcile(ctx, daemon.ReconcileDeps{
 		ListCards: boardReconcileListerFunc(ds.srv.Projects, ds.vaultResolver, logger),
 		Reachable: branchReachable,
@@ -4751,41 +4752,88 @@ func featuresGeneratorFunc(reg *daemon.ProjectRegistry) func() error {
 // tracker itself (via `human tracker topology`, forwarded to this daemon) and
 // files each surviving finding as a bug ticket, so the button needs no argument.
 func findbugsRunnerFunc(reg *daemon.ProjectRegistry) func() error {
-	return func() error {
-		entry, err := reg.SoleEntry()
-		if err != nil {
-			return err
-		}
-		// Tear down any prior "findbugs" agent first so a re-click after a stale
-		// or crashed run is idempotent — Manager.Start refuses to start over a
-		// still-running agent.
-		if docker, err := devcontainer.NewDockerClient(); err == nil {
-			_ = (&agent.Manager{Docker: docker}).Delete(context.Background(), "findbugs")
-			_ = docker.Close()
-		}
-		return dockerAgentLauncher{}.Launch(context.Background(), "findbugs", "/human-findbugs", entry.Dir, entry.Dir, "")
-	}
+	return func() error { return launchScan(reg, "findbugs") }
 }
 
 // securityRunnerFunc builds the daemon's SecurityRunner closure: it launches the
 // human-security sweep in the registered project's devcontainer — the Security
-// pane's counterpart to findbugsRunnerFunc. The scan resolves the PM tracker
-// itself and files each surviving vulnerability as a security ticket, so the
-// button needs no argument.
+// pane's counterpart to findbugsRunnerFunc.
 func securityRunnerFunc(reg *daemon.ProjectRegistry) func() error {
-	return func() error {
-		entry, err := reg.SoleEntry()
-		if err != nil {
-			return err
-		}
-		// Tear down any prior "findsecurity" agent first so a re-click after a
-		// stale or crashed run is idempotent — Manager.Start refuses to start over
-		// a still-running agent.
-		if docker, err := devcontainer.NewDockerClient(); err == nil {
-			_ = (&agent.Manager{Docker: docker}).Delete(context.Background(), "findsecurity")
-			_ = docker.Close()
-		}
-		return dockerAgentLauncher{}.Launch(context.Background(), "findsecurity", "/human-security", entry.Dir, entry.Dir, "")
+	return func() error { return launchScan(reg, "security") }
+}
+
+// launchScan is the one launch path of every scan, from a board button or the
+// scheduler. A launch also counts as the scan's run, so a sweep started by hand
+// pushes the next scheduled one out by a full interval instead of being
+// repeated an hour later.
+func launchScan(reg *daemon.ProjectRegistry, scan string) error {
+	agentSpec, ok := daemon.ScanAgentFor(scan)
+	if !ok {
+		return errors.WithDetails("no launcher for this scan", "scan", scan)
+	}
+	entry, err := reg.SoleEntry()
+	if err != nil {
+		return err
+	}
+	// Tear down any prior agent of this scan first so a re-click after a stale
+	// or crashed run is idempotent — Manager.Start refuses to start over a
+	// still-running agent. The scheduler checks liveness before it gets here.
+	if docker, err := devcontainer.NewDockerClient(); err == nil {
+		_ = (&agent.Manager{Docker: docker}).Delete(context.Background(), agentSpec.Name)
+		_ = docker.Close()
+	}
+	if err := (dockerAgentLauncher{}).Launch(context.Background(), agentSpec.Name, agentSpec.Skill, entry.Dir, entry.Dir, ""); err != nil {
+		return err
+	}
+	recordScanRun(ledgerProject(reg, entry), scan, time.Now())
+	return nil
+}
+
+// recordScanRun is best effort: a run that is not recorded only means the
+// scheduler may start the scan again one interval early.
+func recordScanRun(project, scan string, at time.Time) {
+	ledger, err := findings.Open(findings.DefaultDBPath())
+	if err != nil {
+		return
+	}
+	defer func() { _ = ledger.Close() }()
+	_ = ledger.RecordScanRun(context.Background(), project, scan, at)
+}
+
+// scanSchedulerDeps wires the scan scheduler to the registered project's
+// .humanconfig, the findings store and the agent runtime.
+func scanSchedulerDeps(reg *daemon.ProjectRegistry, logger zerolog.Logger) daemon.ScanSchedulerDeps {
+	return daemon.ScanSchedulerDeps{
+		Schedules: func() (string, []config.ScanSchedule, error) {
+			entry, err := reg.SoleEntry()
+			if err != nil {
+				return "", nil, err
+			}
+			doc, err := config.Load(entry.Dir)
+			if err != nil {
+				return "", nil, err
+			}
+			return ledgerProject(reg, entry), doc.ScanSchedules(), nil
+		},
+		OpenRuns: func() (daemon.ScanRuns, func(), error) {
+			ledger, err := findings.Open(findings.DefaultDBPath())
+			if err != nil {
+				return nil, nil, err
+			}
+			return ledger, func() { _ = ledger.Close() }, nil
+		},
+		Running: func(agentName string) (bool, error) {
+			names, err := liveBoardAgents()
+			if err != nil {
+				return false, err
+			}
+			return slices.Contains(names, agentName), nil
+		},
+		// The scheduler records the run itself, at the time it decided on.
+		Launch:   func(scan string) error { return launchScan(reg, scan) },
+		Now:      time.Now,
+		Interval: daemon.ScanSchedulerInterval,
+		Logger:   logger,
 	}
 }
 

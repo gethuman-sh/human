@@ -70,6 +70,12 @@ func Open(dbPath string) (*SQLiteLedger, error) {
 			filed_at    TEXT NOT NULL,
 			PRIMARY KEY (project, scan, fingerprint)
 		)`,
+		`CREATE TABLE IF NOT EXISTS scan_runs (
+			project    TEXT NOT NULL DEFAULT '',
+			scan       TEXT NOT NULL,
+			started_at TEXT NOT NULL,
+			PRIMARY KEY (project, scan)
+		)`,
 	} {
 		if _, err := db.Exec(stmt); err != nil {
 			_ = db.Close()

@@ -88,6 +88,7 @@ func (d *Document) Validate() []Problem {
 	problems = append(problems, unscopedGitHubTrackers(trackers)...)
 	problems = append(problems, duplicateNames(trackers, forges)...)
 	problems = append(problems, missingForge(forges)...)
+	problems = append(problems, scanScheduleProblems(d)...)
 	return problems
 }
 

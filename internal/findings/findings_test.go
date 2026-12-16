@@ -109,3 +109,41 @@ func TestDefaultDBPath(t *testing.T) {
 	t.Setenv("HOME", "/home/x")
 	assert.Equal(t, filepath.Join("/home/x", ".human", "findings.db"), DefaultDBPath())
 }
+
+func TestScanRuns_roundTrip(t *testing.T) {
+	ctx := context.Background()
+	l, err := Open(":memory:")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = l.Close() })
+
+	_, ran, err := l.LastScanRun(ctx, "", "findbugs")
+	require.NoError(t, err)
+	assert.False(t, ran)
+
+	first := time.Date(2026, 12, 16, 3, 0, 0, 0, time.UTC)
+	require.NoError(t, l.RecordScanRun(ctx, "", "findbugs", first))
+	require.NoError(t, l.RecordScanRun(ctx, "", "findbugs", first.Add(24*time.Hour)))
+	at, ran, err := l.LastScanRun(ctx, "", "findbugs")
+	require.NoError(t, err)
+	assert.True(t, ran)
+	assert.Equal(t, first.Add(24*time.Hour), at)
+
+	_, ran, err = l.LastScanRun(ctx, "other", "findbugs")
+	require.NoError(t, err)
+	assert.False(t, ran, "projects do not share runs")
+}
+
+func TestScanRuns_errors(t *testing.T) {
+	ctx := context.Background()
+	l, err := Open(":memory:")
+	require.NoError(t, err)
+	_, err = l.db.Exec(`INSERT INTO scan_runs (project, scan, started_at) VALUES ('', 'findbugs', 'garbage')`)
+	require.NoError(t, err)
+	_, _, err = l.LastScanRun(ctx, "", "findbugs")
+	require.Error(t, err)
+
+	require.NoError(t, l.Close())
+	_, _, err = l.LastScanRun(ctx, "", "findbugs")
+	require.Error(t, err)
+	require.Error(t, l.RecordScanRun(ctx, "", "findbugs", time.Now()))
+}

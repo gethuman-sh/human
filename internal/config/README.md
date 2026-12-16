@@ -17,6 +17,7 @@ A single `.humanconfig.yaml` file tells `human` which issue trackers and code fo
 - Checks a configuration against itself (`human config check`), including what two sections say **together** — the kind of rule that previously had nowhere to live and ended up smuggled into a migration command or hand-hung on one provider's loader
 - Separates "will this load" from "what will this do": a missing credential is an error, and a configuration that works while quietly costing an API quota is a warning — the class no loader can catch, because it is a prediction about behaviour rather than a shape
 - Sets the model every agent container for this project runs, so a team can run cheap by default on a small machine and expensive where it matters
+- Schedules scans the daemon runs on its own, each with its own interval
 
 ## Agent model
 
@@ -28,3 +29,15 @@ agent:
 `agent.model` is the **top-level** model an agent container starts with — the one a sub-agent dispatch inherits when it names none. Absent, containers run whatever the account defaults to, exactly as before.
 
 Lowering it is safe because it cannot silently demote a judgment: every dispatch the tool ships names its tier explicitly (`internal/claude/embed/shared/model-tiers.md`), enforced by `TestPrompts_EveryDispatchNamesATier`, so each one keeps running where the policy puts it whatever the container default is — and raising it cannot silently promote one either. A value this binary does not recognise is ignored — containers fall back to the account default — and `human config check` reports it.
+
+## Scheduled scans
+
+```yaml
+scans:
+  findbugs:
+    every: daily    # daily | weekly | a duration such as 12h (minimum 1h)
+```
+
+The daemon starts each listed scan once its interval has passed since the scan last started, whether that start was scheduled or a button press on the board. It checks every few minutes, launches at most one scan per check, and never starts a scan whose agent is still running. A daemon that was down runs an overdue scan once, not once per missed interval. The last start of each scan is kept in `~/.human/findings.db`.
+
+Only `findbugs` can be scheduled today. A scan is added once what it finds ends up as tickets the pipeline can act on; the others still write a report only. A scan name outside that list, a missing `every:`, an unreadable interval and an interval under an hour are errors in `human config check`, and the entry is not scheduled. Edits take effect on the next check, with no daemon restart. The scheduler works with one registered project, like the scan buttons.
