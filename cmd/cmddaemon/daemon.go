@@ -1014,7 +1014,16 @@ func runDaemonForeground(cmd *cobra.Command, addr, chromeAddr, proxyAddr string,
 			})
 			return err == nil, err
 		},
+		// After a passing review, the same transition a drop on Done takes.
+		StartScanDeploy: func(_ context.Context, pmKey string) (bool, error) {
+			err := boardTransition(daemon.BoardTransitionRequest{
+				PMKey: pmKey, From: daemon.BoardVerification, To: daemon.BoardDoneStage,
+				Cause: daemon.WaitCausePollBoundary,
+			})
+			return err == nil, err
+		},
 		ScanAutoFix: scanAutoFixPolicy(ds.srv.Projects),
+		ScanStarts:  daemon.NewScanStartMemory(),
 		// A nil participation predicate means "participate in every visible
 		// project" — the backward-compatible default. A machine that opts into a
 		// narrower set supplies a predicate here (SC-2047 opt-in participation).

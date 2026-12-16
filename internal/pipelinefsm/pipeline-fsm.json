@@ -288,7 +288,7 @@
         "skill"
       ],
       "stale_when": "A [human:ready-for-review] handoff, newer than the verdict, naming a commit the verdict did not judge. The verdict judged the round it was posted against and records which commits that was (review-complete's optional commits field), so the question is about the work, not the clock: a rebuild handed back awaits a fresh review, while a handoff re-posted to record the reviewer's own commit is not a new round and stales nothing (SC-5475).",
-      "if_nothing_happens": "A passing verdict waits for the Deploy gesture, and the gesture then waits for the checkout: the done stage does not push, freshen or open a pull request while the implementation container (or the verification container) is still alive on the machine that runs it. It polls every 15s for up to DeployCheckoutWaitBound (15m). From the board the hold is RECORDED and the item moves to deploy-queued the moment it begins (deploy-queued-behind-checkout, SC-5878), and giving up at the bound withdraws that record and brings the item back here saying why (deploy-queue-abandoned); the `human deploy` route still waits silently and answers its caller instead (deploy-launch-deferred). An implementation container still alive that long after its verdict is hung, and the stuck-running sweep answers for it rather than the deploy redding the wrong stage (SC-5691). A rework hands off again, and that handoff leaves this state: chainReviewAfterCleanBuild launches the review live, and reconcileOrphanedHandoffs recovers it when the live hook is lost. The daemon also acts here on the legacy PR path."
+      "if_nothing_happens": "A passing verdict waits for the Deploy gesture, except on a ticket a scheduled scan filed, where the reconcile pass makes the same move itself (auto-deploy-scan-finding, actor: daemon — where: `internal/daemon.reconcileScanDeploys`). The move then waits for the checkout: the done stage does not push, freshen or open a pull request while the implementation container (or the verification container) is still alive on the machine that runs it. It polls every 15s for up to DeployCheckoutWaitBound (15m). From the board the hold is RECORDED and the item moves to deploy-queued the moment it begins (deploy-queued-behind-checkout, SC-5878), and giving up at the bound withdraws that record and brings the item back here saying why (deploy-queue-abandoned); the `human deploy` route still waits silently and answers its caller instead (deploy-launch-deferred). An implementation container still alive that long after its verdict is hung, and the stuck-running sweep answers for it rather than the deploy redding the wrong stage (SC-5691). A rework hands off again, and that handoff leaves this state: chainReviewAfterCleanBuild launches the review live, and reconcileOrphanedHandoffs recovers it when the live hook is lost. The daemon also acts here on the legacy PR path."
     },
     {
       "name": "deploy-queued",
@@ -1291,6 +1291,18 @@
       "doc": "Dropping on Done while this ticket's own container still holds the checkout. The gesture is accepted, so it is recorded: start-pr-review's marker comes only once the checkout is free, and until SC-5878 the minutes in between were written nowhere at all — the card re-derived to a finished review, the person read it as a bounce, and the re-drop passed every gate because isDuplicateDrop matches (stage, running) and nothing had put the card there. `stopped` is a source for start-pr-review's own reason: re-dropping a failed deploy is the same move (SC-735), and its [human:deploy-retry] grant is still minted before the stage starts."
     },
     {
+      "name": "auto-deploy-scan-finding-queued",
+      "src": [
+        "reviewed"
+      ],
+      "dst": "deploy-queued",
+      "actor": "daemon",
+      "marker": "[human:deploy-queued]",
+      "guard": "the ticket carries [human:finding] from a scan scheduled in .humanconfig scans:, its verdict does not block (VerdictFailed is false), and this daemon has not started its deploy within the last 10 minutes (ScanStartMemory); a board-<key>-implementation or board-<key>-verification container is alive in the checkout",
+      "where": "internal/daemon/board_reconcile_scanfix.go reconcileScanDeploys (forReview gate) → cmd/cmddaemon StartScanDeploy → ApplyTransition Verification→Done → runDoneStage → openDraftPRAndReview; opt-in by cmd/cmddaemon.scanAutoFixPolicy → awaitCheckoutFree's onQueued callback → recordDeployQueued",
+      "doc": "auto-deploy-scan-finding while the ticket's own container still holds the checkout: the hold is recorded exactly as it is for the gesture (deploy-queued-behind-checkout), and withdrawn at DeployCheckoutWaitBound by deploy-queue-abandoned, after which the pass may start the deploy again."
+    },
+    {
       "name": "deploy-queued-behind-checkout-redrive",
       "src": [
         "substrate-down",
@@ -1424,6 +1436,18 @@
       "where": "internal/daemon/board_transition.go runDoneStage — the Done stage opens the draft PR and launches the reviewer; isDeployRetry re-enters it on a card whose deploy already failed",
       "guard": "no board-<key>-implementation or board-<key>-verification container is alive in the checkout — recorded and waited for, up to DeployCheckoutWaitBound (deploy-queued-behind-checkout)",
       "doc": "Dropping on Done. The stage fronts the deploy with the PR review loop rather than posting deploy-started and merging, so the item enters the loop directly and deploying is never recorded on this path. Re-dropping a failed card is the same move, which is why stopped is a source: without it a conflicted deploy would be a dead end escapable only by re-implementing already-reviewed work (SC-735). From stopped the move does one thing more: it mints a [human:deploy-retry] grant worth one automated fix round, so a re-drop on a card whose deploy-fix budget is spent dispatches a fixer instead of re-finding the same conflict and reposting the same failure (SC-5595). Only this edge grants — the machine's own re-entries (redeploy-after-outage, redeploy-when-shippable) and `human deploy` do not, because a machine funding its own budget is not a bound."
+    },
+    {
+      "name": "auto-deploy-scan-finding",
+      "src": [
+        "reviewed"
+      ],
+      "dst": "pr-review",
+      "actor": "daemon",
+      "marker": "[human:pr-review-started]",
+      "guard": "the ticket carries [human:finding] from a scan scheduled in .humanconfig scans:, its verdict does not block (VerdictFailed is false), and this daemon has not started its deploy within the last 10 minutes (ScanStartMemory); no board-<key>-implementation or board-<key>-verification container is alive in the checkout, else auto-deploy-scan-finding-queued",
+      "where": "board_reconcile_scanfix.go reconcileScanDeploys (forReview gate) → cmd/cmddaemon StartScanDeploy → ApplyTransition Verification→Done → runDoneStage → openDraftPRAndReview; opt-in by cmd/cmddaemon.scanAutoFixPolicy",
+      "doc": "The scan factory's Deploy gesture: a scan-filed ticket whose review passed enters the pull-request review loop, CI gate and merge without a person, through the same transition a drop on Done takes. Unlike that drop it never starts from stopped and never mints a [human:deploy-retry] grant: a failed deploy is the retry policy's, and a machine funding its own budget is not a bound. Not capped by ScanFixConcurrency, because finishing reviewed work is what frees a slot."
     },
     {
       "name": "redeploy-after-outage",

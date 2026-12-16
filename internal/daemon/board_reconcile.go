@@ -207,10 +207,15 @@ type ReconcileDeps struct {
 	// Nil — or an answer of !ok — means this machine knows nothing about the run,
 	// and the marker clock is used exactly as before.
 	DeployRun DeployRunProbe
-	// StartScanFix and ScanAutoFix let the reconcile pass start the fix of a
-	// scan-filed ticket on its own. Either nil disables that pass.
-	StartScanFix ScanFixStarter
-	ScanAutoFix  ScanAutoFixPolicy
+	// StartScanFix, StartScanDeploy and ScanAutoFix let the reconcile pass
+	// start the fix, and after a passing review the deploy, of a scan-filed
+	// ticket on its own. A nil starter, or a nil policy, disables that pass.
+	// ScanStarts carries across ticks which of those starts are too recent to
+	// show on the card yet.
+	StartScanFix    ScanFixStarter
+	StartScanDeploy ScanFixStarter
+	ScanAutoFix     ScanAutoFixPolicy
+	ScanStarts      *ScanStartMemory
 	// DaemonID is this machine's identity: it tells this daemon's own running
 	// stage from a peer's, and signs every marker the passes post.
 	DaemonID string
@@ -359,7 +364,12 @@ func reconcileOnce(ctx context.Context, deps ReconcileDeps) {
 	}
 	// After every pass that recovers work already started: a slot freed by a
 	// recovery is not handed to new work in the same tick before it is counted.
-	if n := reconcileScanFindings(ctx, cards, gate.forTakeover(cards), deps); n > 0 {
+	// Deploys first: finishing a reviewed ticket is what frees a slot. They take
+	// the review gate, because the deploy pushes from this machine's checkout.
+	if n := reconcileScanDeploys(ctx, gate.forReview(cards), deps, time.Now()); n > 0 {
+		logger.Info().Int("started", n).Msg("board reconcile: started the deploy of reviewed scan-filed tickets")
+	}
+	if n := reconcileScanFindings(ctx, cards, gate.forTakeover(cards), deps, time.Now()); n > 0 {
 		logger.Info().Int("started", n).Msg("board reconcile: started the fix of scan-filed tickets")
 	}
 	// Last: the passes above all act on cards that are still ON the board, while

@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/gethuman-sh/human/internal/marker"
@@ -25,11 +26,94 @@ type ScanFixStarter func(ctx context.Context, pmKey string) (launched bool, err 
 // person to pick up as before.
 type ScanAutoFixPolicy func(pmKey, scan string) bool
 
+// scanStartWindow is how long a start by these passes is remembered. A start
+// returns before the stage has written its first marker (the deploy stage runs
+// in the background), and in that gap the card still reads as waiting; without
+// the memory the next pass would start the same work a second time.
+const scanStartWindow = 10 * time.Minute
+
+// ScanStartMemory remembers which tickets the scan passes started recently. A
+// nil memory remembers nothing.
+type ScanStartMemory struct {
+	mu sync.Mutex
+	at map[string]time.Time
+}
+
+// NewScanStartMemory returns an empty memory.
+func NewScanStartMemory() *ScanStartMemory {
+	return &ScanStartMemory{at: map[string]time.Time{}}
+}
+
+func (m *ScanStartMemory) recent(key string, now time.Time) bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	at, ok := m.at[key]
+	return ok && now.Sub(at) < scanStartWindow
+}
+
+func (m *ScanStartMemory) mark(key string, now time.Time) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, at := range m.at {
+		if now.Sub(at) >= scanStartWindow {
+			delete(m.at, k)
+		}
+	}
+	m.at[key] = now
+}
+
+// reconcileScanDeploys starts the deploy of every scan-filed ticket whose
+// review passed: the pull request, the machine review loop, CI and the merge.
+// It is not capped: finishing work is what frees a slot for new work. The
+// deploy transition refuses a blocking verdict and waits for the checkout on
+// its own; this pass only declines to ask when the answer is known to be no.
+func reconcileScanDeploys(ctx context.Context, drivable DrivableCards, deps ReconcileDeps, now time.Time) int {
+	if deps.StartScanDeploy == nil || deps.ScanAutoFix == nil {
+		return 0
+	}
+	launched := 0
+	for _, card := range drivable.cards {
+		scan, _, ok := scanFindingOf(card.Comments)
+		if !ok || !reviewPassed(card) || !deps.ScanAutoFix(card.Key, scan) {
+			continue
+		}
+		memoKey := card.Key + "/deploy"
+		if deps.ScanStarts.recent(memoKey, now) {
+			continue
+		}
+		started, err := deps.StartScanDeploy(ctx, card.Key)
+		if err != nil {
+			deps.Logger.Warn().Err(err).Str("pm", card.Key).Str("scan", scan).
+				Msg("board reconcile: could not start the deploy of a reviewed scan-filed ticket")
+			continue
+		}
+		if started {
+			deps.ScanStarts.mark(memoKey, now)
+			launched++
+		}
+	}
+	return launched
+}
+
+// reviewPassed is a card whose review finished with a verdict that does not
+// block it, the state a person would otherwise answer with the Deploy gesture.
+func reviewPassed(card ReconcileCard) bool {
+	derived := DeriveBoardCard(card.Comments, tracker.CategoryUnstarted, false)
+	return derived.Stage == BoardVerification && derived.State == BoardDone &&
+		derived.Verdict != "" && !VerdictFailed(derived.Verdict)
+}
+
 // reconcileScanFindings starts the fix of waiting scan-filed tickets, oldest
 // first, until ScanFixConcurrency scan-filed tickets are running. The running
 // count is taken over every open card, not only the drivable ones, because the
 // cap is about what this pipeline has in flight, wherever it runs.
-func reconcileScanFindings(ctx context.Context, all []ReconcileCard, drivable DrivableCards, deps ReconcileDeps) int {
+func reconcileScanFindings(ctx context.Context, all []ReconcileCard, drivable DrivableCards, deps ReconcileDeps, now time.Time) int {
 	if deps.StartScanFix == nil || deps.ScanAutoFix == nil {
 		return 0
 	}
@@ -42,6 +126,12 @@ func reconcileScanFindings(ctx context.Context, all []ReconcileCard, drivable Dr
 		if running >= ScanFixConcurrency {
 			break
 		}
+		memoKey := w.key + "/fix"
+		if deps.ScanStarts.recent(memoKey, now) {
+			// Started a moment ago and not yet showing it: it holds its slot.
+			running++
+			continue
+		}
 		ok, err := deps.StartScanFix(ctx, w.key)
 		if err != nil {
 			deps.Logger.Warn().Err(err).Str("pm", w.key).Str("scan", w.scan).
@@ -49,6 +139,7 @@ func reconcileScanFindings(ctx context.Context, all []ReconcileCard, drivable Dr
 			continue
 		}
 		if ok {
+			deps.ScanStarts.mark(memoKey, now)
 			launched++
 			running++
 		}

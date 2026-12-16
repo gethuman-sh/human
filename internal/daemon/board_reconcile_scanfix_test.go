@@ -61,7 +61,7 @@ func TestReconcileScanFindings_startsOldestFirstUpToTheCap(t *testing.T) {
 		scanFiled("SC-2", "security", scanBase.Add(time.Minute)),
 	}
 	r := &scanFixRecorder{}
-	n := reconcileScanFindings(context.Background(), cards, DrivableCards{cards: cards}, scanFixDeps(r, "findbugs", "security"))
+	n := reconcileScanFindings(context.Background(), cards, DrivableCards{cards: cards}, scanFixDeps(r, "findbugs", "security"), scanBase)
 	assert.Equal(t, 2, n)
 	assert.Equal(t, []string{"SC-1", "SC-2"}, r.started)
 }
@@ -72,14 +72,14 @@ func TestReconcileScanFindings_runningTicketsHoldTheirSlots(t *testing.T) {
 	cards := []ReconcileCard{running, waiting}
 
 	r := &scanFixRecorder{}
-	assert.Equal(t, 1, reconcileScanFindings(context.Background(), cards, DrivableCards{cards: cards}, scanFixDeps(r, "findbugs")))
+	assert.Equal(t, 1, reconcileScanFindings(context.Background(), cards, DrivableCards{cards: cards}, scanFixDeps(r, "findbugs"), scanBase))
 	assert.Equal(t, []string{"SC-1"}, r.started)
 
 	// Both slots taken: nothing starts, even though SC-1 waits. The running
 	// cards count although the gate kept them out of the drivable set.
 	full := []ReconcileCard{running, scanFiled("SC-8", "findbugs", scanBase, ImplementationStartedHeader), waiting}
 	r = &scanFixRecorder{}
-	assert.Zero(t, reconcileScanFindings(context.Background(), full, DrivableCards{cards: []ReconcileCard{waiting}}, scanFixDeps(r, "findbugs")))
+	assert.Zero(t, reconcileScanFindings(context.Background(), full, DrivableCards{cards: []ReconcileCard{waiting}}, scanFixDeps(r, "findbugs"), scanBase))
 	assert.Empty(t, r.started)
 }
 
@@ -88,7 +88,7 @@ func TestReconcileScanFindings_onlyOptedInScanFindings(t *testing.T) {
 	handFiled := ReconcileCard{Key: "SC-5"}
 	cards := []ReconcileCard{scanFiled("SC-1", "security", scanBase), handFiled}
 	r := &scanFixRecorder{}
-	assert.Zero(t, reconcileScanFindings(context.Background(), cards, DrivableCards{cards: cards}, scanFixDeps(r, "findbugs")))
+	assert.Zero(t, reconcileScanFindings(context.Background(), cards, DrivableCards{cards: cards}, scanFixDeps(r, "findbugs"), scanBase))
 	assert.Empty(t, r.started)
 }
 
@@ -99,7 +99,7 @@ func TestReconcileScanFindings_neverRestartsTouchedWork(t *testing.T) {
 		scanFiled("SC-2", "findbugs", scanBase, TicketReviewStartedHeader),
 	}
 	r := &scanFixRecorder{}
-	assert.Zero(t, reconcileScanFindings(context.Background(), cards, DrivableCards{cards: cards}, scanFixDeps(r, "findbugs")))
+	assert.Zero(t, reconcileScanFindings(context.Background(), cards, DrivableCards{cards: cards}, scanFixDeps(r, "findbugs"), scanBase))
 	assert.Empty(t, r.started)
 }
 
@@ -111,13 +111,13 @@ func TestReconcileScanFindings_aFailedOrRefusedStartFreesNoSlot(t *testing.T) {
 		scanFiled("SC-4", "findbugs", scanBase.Add(3*time.Minute)),
 	}
 	r := &scanFixRecorder{fail: map[string]bool{"SC-1": true}, refuse: map[string]bool{"SC-2": true}}
-	assert.Equal(t, 2, reconcileScanFindings(context.Background(), cards, DrivableCards{cards: cards}, scanFixDeps(r, "findbugs")))
+	assert.Equal(t, 2, reconcileScanFindings(context.Background(), cards, DrivableCards{cards: cards}, scanFixDeps(r, "findbugs"), scanBase))
 	assert.Equal(t, []string{"SC-3", "SC-4"}, r.started)
 }
 
 func TestReconcileScanFindings_disabledWithoutDeps(t *testing.T) {
 	cards := []ReconcileCard{scanFiled("SC-1", "findbugs", scanBase)}
-	assert.Zero(t, reconcileScanFindings(context.Background(), cards, DrivableCards{cards: cards}, ReconcileDeps{}))
+	assert.Zero(t, reconcileScanFindings(context.Background(), cards, DrivableCards{cards: cards}, ReconcileDeps{}, scanBase))
 }
 
 func TestReconcileOnce_startsScanFindings(t *testing.T) {
@@ -127,4 +127,75 @@ func TestReconcileOnce_startsScanFindings(t *testing.T) {
 	deps.ListCards = func(context.Context) ([]ReconcileCard, error) { return cards, nil }
 	reconcileOnce(context.Background(), deps)
 	assert.Equal(t, []string{"SC-1"}, r.started)
+}
+
+func reviewedScanCard(key, verdict string) ReconcileCard {
+	return scanFiled(key, "findbugs", scanBase,
+		"[human:ready-for-review]\nbranch: autofix/"+key,
+		"[human:review-complete]\nverdict: "+verdict)
+}
+
+func TestReconcileScanDeploys_startsPassingReviewsOnly(t *testing.T) {
+	cards := []ReconcileCard{
+		reviewedScanCard("SC-1", "pass"),
+		reviewedScanCard("SC-2", "fail"),
+		reviewedScanCard("SC-3", "incomplete"),
+		scanFiled("SC-4", "findbugs", scanBase),
+	}
+	r := &scanFixRecorder{}
+	deps := scanFixDeps(r, "findbugs")
+	deps.StartScanDeploy = r.start
+	assert.Equal(t, 1, reconcileScanDeploys(context.Background(), DrivableCards{cards: cards}, deps, scanBase))
+	assert.Equal(t, []string{"SC-1"}, r.started)
+}
+
+func TestReconcileScanDeploys_respectsOptInAndDeps(t *testing.T) {
+	cards := []ReconcileCard{reviewedScanCard("SC-1", "pass")}
+	r := &scanFixRecorder{}
+	deps := scanFixDeps(r, "security")
+	deps.StartScanDeploy = r.start
+	assert.Zero(t, reconcileScanDeploys(context.Background(), DrivableCards{cards: cards}, deps, scanBase))
+	assert.Zero(t, reconcileScanDeploys(context.Background(), DrivableCards{cards: cards}, scanFixDeps(r, "findbugs"), scanBase))
+
+	r = &scanFixRecorder{fail: map[string]bool{"SC-1": true}}
+	deps = scanFixDeps(r, "findbugs")
+	deps.StartScanDeploy = r.start
+	assert.Zero(t, reconcileScanDeploys(context.Background(), DrivableCards{cards: cards}, deps, scanBase))
+}
+
+// The deploy starts in the background and writes its first marker later; in
+// that gap the card still reads as reviewed, and the next tick must not start a
+// second deploy.
+func TestReconcileScanDeploys_rememberedStartIsNotRepeated(t *testing.T) {
+	cards := []ReconcileCard{reviewedScanCard("SC-1", "pass")}
+	r := &scanFixRecorder{}
+	deps := scanFixDeps(r, "findbugs")
+	deps.StartScanDeploy = r.start
+	deps.ScanStarts = NewScanStartMemory()
+
+	assert.Equal(t, 1, reconcileScanDeploys(context.Background(), DrivableCards{cards: cards}, deps, scanBase))
+	assert.Zero(t, reconcileScanDeploys(context.Background(), DrivableCards{cards: cards}, deps, scanBase.Add(2*time.Minute)))
+	assert.Equal(t, 1, reconcileScanDeploys(context.Background(), DrivableCards{cards: cards}, deps, scanBase.Add(scanStartWindow)))
+	assert.Equal(t, []string{"SC-1", "SC-1"}, r.started)
+}
+
+// A fix started a moment ago, not yet showing as running, still holds its slot.
+func TestReconcileScanFindings_rememberedStartHoldsItsSlot(t *testing.T) {
+	cards := []ReconcileCard{
+		scanFiled("SC-1", "findbugs", scanBase),
+		scanFiled("SC-2", "findbugs", scanBase.Add(time.Minute)),
+		scanFiled("SC-3", "findbugs", scanBase.Add(2*time.Minute)),
+	}
+	r := &scanFixRecorder{}
+	deps := scanFixDeps(r, "findbugs")
+	deps.ScanStarts = NewScanStartMemory()
+	assert.Equal(t, 2, reconcileScanFindings(context.Background(), cards, DrivableCards{cards: cards}, deps, scanBase))
+	assert.Zero(t, reconcileScanFindings(context.Background(), cards, DrivableCards{cards: cards}, deps, scanBase.Add(2*time.Minute)))
+	assert.Equal(t, []string{"SC-1", "SC-2"}, r.started)
+}
+
+func TestScanStartMemory_nilRemembersNothing(t *testing.T) {
+	var m *ScanStartMemory
+	m.mark("SC-1/fix", scanBase)
+	assert.False(t, m.recent("SC-1/fix", scanBase))
 }
