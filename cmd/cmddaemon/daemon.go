@@ -1005,6 +1005,16 @@ func runDaemonForeground(cmd *cobra.Command, addr, chromeAddr, proxyAddr string,
 	go daemon.RunBoardReconcile(ctx, daemon.ReconcileDeps{
 		ListCards: boardReconcileListerFunc(ds.srv.Projects, ds.vaultResolver, logger),
 		Reachable: branchReachable,
+		// A scan-filed ticket starts through the same forward transition a drop
+		// on Planning takes; the ticket kind then picks autofix or security-fix.
+		StartScanFix: func(_ context.Context, pmKey string) (bool, error) {
+			err := boardTransition(daemon.BoardTransitionRequest{
+				PMKey: pmKey, From: daemon.BoardBacklog, To: daemon.BoardPlanning,
+				Cause: daemon.WaitCausePollBoundary,
+			})
+			return err == nil, err
+		},
+		ScanAutoFix: scanAutoFixPolicy(ds.srv.Projects),
 		// A nil participation predicate means "participate in every visible
 		// project" — the backward-compatible default. A machine that opts into a
 		// narrower set supplies a predicate here (SC-2047 opt-in participation).
@@ -4810,6 +4820,28 @@ func recordScanRun(project, scan string, at time.Time) {
 	}
 	defer func() { _ = ledger.Close() }()
 	_ = ledger.RecordScanRun(context.Background(), project, scan, at)
+}
+
+// scanAutoFixPolicy opts a scan's tickets into the unattended fix when the scan
+// is scheduled in the ticket's project: scheduling it is the decision to run the
+// factory on it, while a scan started by hand leaves its tickets to a person.
+func scanAutoFixPolicy(reg *daemon.ProjectRegistry) daemon.ScanAutoFixPolicy {
+	return func(pmKey, scan string) bool {
+		entry, err := reg.EntryForKey(pmKey)
+		if err != nil {
+			return false
+		}
+		doc, err := config.Load(entry.Dir)
+		if err != nil {
+			return false
+		}
+		for _, s := range doc.ScanSchedules() {
+			if s.Scan == scan {
+				return true
+			}
+		}
+		return false
+	}
 }
 
 // scanSchedulerDeps wires the scan scheduler to the registered project's
