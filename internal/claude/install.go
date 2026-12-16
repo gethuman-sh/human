@@ -97,6 +97,12 @@ var findbugsConcurrencyAgentContent []byte
 //go:embed embed/findbugs-api-agent.md
 var findbugsAPIAgentContent []byte
 
+//go:embed embed/findbugs-time-agent.md
+var findbugsTimeAgentContent []byte
+
+//go:embed embed/findbugs-lifecycle-agent.md
+var findbugsLifecycleAgentContent []byte
+
 //go:embed embed/findbugs-triage-agent.md
 var findbugsTriageAgentContent []byte
 
@@ -126,6 +132,15 @@ var securitySSRFAgentContent []byte
 
 //go:embed embed/security-deserialization-agent.md
 var securityDeserializationAgentContent []byte
+
+//go:embed embed/security-promptinjection-agent.md
+var securityPromptInjectionAgentContent []byte
+
+//go:embed embed/security-abuse-agent.md
+var securityAbuseAgentContent []byte
+
+//go:embed embed/security-privacy-agent.md
+var securityPrivacyAgentContent []byte
 
 //go:embed embed/security-chains-agent.md
 var securityChainsAgentContent []byte
@@ -324,6 +339,8 @@ func Install(w io.Writer, fw FileWriter, personal bool) error {
 		{content: findbugsErrorsAgentContent, relPath: filepath.Join("agents", "findbugs-errors.md")},
 		{content: findbugsConcurrencyAgentContent, relPath: filepath.Join("agents", "findbugs-concurrency.md")},
 		{content: findbugsAPIAgentContent, relPath: filepath.Join("agents", "findbugs-api.md")},
+		{content: findbugsTimeAgentContent, relPath: filepath.Join("agents", "findbugs-time.md")},
+		{content: findbugsLifecycleAgentContent, relPath: filepath.Join("agents", "findbugs-lifecycle.md")},
 		{content: findbugsTriageAgentContent, relPath: filepath.Join("agents", "findbugs-triage.md")},
 		{content: securitySkillContent, relPath: filepath.Join("skills", "human-security", "SKILL.md")},
 		{content: securitySurfaceAgentContent, relPath: filepath.Join("agents", "security-surface.md")},
@@ -334,6 +351,9 @@ func Install(w io.Writer, fw FileWriter, personal bool) error {
 		{content: securityInfraAgentContent, relPath: filepath.Join("agents", "security-infra.md")},
 		{content: securitySSRFAgentContent, relPath: filepath.Join("agents", "security-ssrf.md")},
 		{content: securityDeserializationAgentContent, relPath: filepath.Join("agents", "security-deserialization.md")},
+		{content: securityPromptInjectionAgentContent, relPath: filepath.Join("agents", "security-promptinjection.md")},
+		{content: securityAbuseAgentContent, relPath: filepath.Join("agents", "security-abuse.md")},
+		{content: securityPrivacyAgentContent, relPath: filepath.Join("agents", "security-privacy.md")},
 		{content: securityChainsAgentContent, relPath: filepath.Join("agents", "security-chains.md")},
 		{content: securityTriageAgentContent, relPath: filepath.Join("agents", "security-triage.md")},
 		{content: brainstormSkillContent, relPath: filepath.Join("skills", "human-brainstorm", "SKILL.md")},

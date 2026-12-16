@@ -195,6 +195,15 @@ Write the report to `.human/security/.security-surface.md`:
 ### security-infra
 <Dockerfiles, CI configs, infrastructure configs>
 
+### security-promptinjection
+<files that call a language model, build prompts, define agents or tools, or act on model output; shipped prompt and agent definition files>
+
+### security-abuse
+<files with public and unauthenticated entry points, login and sign-up, endpoints that send messages or call paid services, uploads, exports, one-time actions>
+
+### security-privacy
+<files that hold, log, track, export or delete personal data>
+
 ## Attack Surface Summary
 - Total entry points: N
 - Unauthenticated entry points: N

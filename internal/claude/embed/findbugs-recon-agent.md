@@ -75,6 +75,8 @@ Based on the heuristics above, assign files to analysis agents. A file CAN appea
 | **errors** | `findbugs-errors` | Files with error handling patterns, resource management, deferred/finally blocks |
 | **concurrency** | `findbugs-concurrency` | Files with concurrency primitives, shared state, goroutines/threads |
 | **api** | `findbugs-api` | Files with external I/O, HTTP handlers, input parsing, serialization |
+| **time** | `findbugs-time` | Files with time, dates, durations, timers, money or other quantities, size and offset arithmetic |
+| **lifecycle** | `findbugs-lifecycle` | Files that define or write a state, status or phase, start background work, or register and unregister resources |
 
 ### 5. Write recon report
 
@@ -129,6 +131,12 @@ Write the report to `.human/bugs/.findbugs-recon.md` in this format:
 ### findbugs-api
 - path/to/file5
 - path/to/file6
+
+### findbugs-time
+- path/to/file7
+
+### findbugs-lifecycle
+- path/to/file8
 
 ## Codebase Stats
 - Total source files: N

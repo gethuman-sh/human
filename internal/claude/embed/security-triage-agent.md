@@ -92,7 +92,7 @@ Write the final report to `$REPORT`:
 ### 1. <Title>
 - **File**: path/to/file.go:42
 - **Symbol**: <the function, method or type that contains the vulnerability, as the language names it; for a vulnerable dependency the package name; `-` for file-level config>
-- **Category**: <OWASP category, with its code, e.g. A03 Injection>
+- **Category**: <OWASP category, with its code, e.g. A03 Injection; for a finding about a language-model system, its OWASP LLM Top 10 code, e.g. LLM01 Prompt injection>
 - **Confidence**: certain / likely / possible
 - **Description**: <clear description of the vulnerability>
 - **Evidence**:
@@ -139,6 +139,10 @@ Write the final report to `$REPORT`:
 | A08 | Data Integrity Failures | Checked — N findings |
 | A09 | Logging Failures | Checked — N findings |
 | A10 | SSRF | Checked — N findings |
+| LLM01 | Prompt Injection | Checked — N findings / Not applicable (no model calls) |
+| LLM02 | Sensitive Information Disclosure | Checked — N findings / Not applicable |
+| LLM05 | Improper Output Handling | Checked — N findings / Not applicable |
+| LLM06 | Excessive Agency | Checked — N findings / Not applicable |
 
 ## False Positives Excluded
 

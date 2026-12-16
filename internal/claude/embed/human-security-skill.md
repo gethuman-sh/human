@@ -45,7 +45,7 @@ BEFORE=$(human pipeline count security)
 echo "Starting iteration $ITER_NUM with $BEFORE existing candidates"
 ```
 
-Launch all 7 scanning agents **in a single message** so they run in parallel:
+Launch all 10 scanning agents **in a single message** so they run in parallel:
 
 ```
 Task(subagent_type="security-injection", model="sonnet", prompt="Read the attack surface report at .human/security/.security-surface.md and existing candidates at .human/security/.security-candidates.md. This is iteration ITER_NUM. Analyze the codebase for injection and input validation vulnerabilities. Report each new finding via `human pipeline append security` as described in your output format.")
@@ -61,9 +61,15 @@ Task(subagent_type="security-infra", model="sonnet", prompt="Read the attack sur
 Task(subagent_type="security-ssrf", model="sonnet", prompt="Read the attack surface report at .human/security/.security-surface.md and existing candidates at .human/security/.security-candidates.md. This is iteration ITER_NUM. Analyze the codebase for server-side request forgery (SSRF) — user-controlled input reaching outbound request sinks, missing egress restrictions, and cloud metadata endpoint exposure. Report each new finding via `human pipeline append security` as described in your output format.")
 
 Task(subagent_type="security-deserialization", model="sonnet", prompt="Read the attack surface report at .human/security/.security-surface.md and existing candidates at .human/security/.security-candidates.md. This is iteration ITER_NUM. Analyze the codebase for insecure deserialization and software/data-integrity failures — untrusted bytes into decoders, prototype pollution, unsigned artifacts, and dependency confusion. Report each new finding via `human pipeline append security` as described in your output format.")
+
+Task(subagent_type="security-promptinjection", model="sonnet", prompt="Read the attack surface report at .human/security/.security-surface.md and existing candidates at .human/security/.security-candidates.md. This is iteration ITER_NUM. Analyze the codebase for prompt injection and unsafe agent design — untrusted text reaching a model's instructions, model output used without checks, and agents with more authority than their task needs. Report each new finding via `human pipeline append security` as described in your output format.")
+
+Task(subagent_type="security-abuse", model="sonnet", prompt="Read the attack surface report at .human/security/.security-surface.md and existing candidates at .human/security/.security-candidates.md. This is iteration ITER_NUM. Analyze the codebase for abuse and resource exhaustion — missing rate limits, unbounded input and output, expensive work on demand, and business flows that can be replayed or raced. Report each new finding via `human pipeline append security` as described in your output format.")
+
+Task(subagent_type="security-privacy", model="sonnet", prompt="Read the attack surface report at .human/security/.security-surface.md and existing candidates at .human/security/.security-candidates.md. This is iteration ITER_NUM. Analyze the codebase for personal data exposure — personal data in logs, errors and telemetry, sent to third parties, kept without a retention limit, or returned to callers who do not need it. Report each new finding via `human pipeline append security` as described in your output format.")
 ```
 
-Wait for all 7 agents to finish.
+Wait for all 10 agents to finish.
 
 ### Check convergence
 
