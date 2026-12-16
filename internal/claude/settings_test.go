@@ -29,6 +29,11 @@ func newSettingsFS(files map[string][]byte) *settingsFS {
 
 func (f *settingsFS) MkdirAll(string, os.FileMode) error { return nil }
 
+func (f *settingsFS) Remove(name string) error {
+	delete(f.files, name)
+	return nil
+}
+
 func (f *settingsFS) ReadFile(name string) ([]byte, error) {
 	if f.readErr != nil {
 		return nil, f.readErr

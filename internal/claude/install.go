@@ -275,6 +275,7 @@ type FileWriter interface {
 	MkdirAll(path string, perm os.FileMode) error
 	WriteFile(name string, data []byte, perm os.FileMode) error
 	ReadFile(name string) ([]byte, error)
+	Remove(name string) error
 }
 
 // OSFileWriter implements FileWriter using the os package.
@@ -290,6 +291,34 @@ func (OSFileWriter) WriteFile(name string, data []byte, perm os.FileMode) error 
 
 func (OSFileWriter) ReadFile(name string) ([]byte, error) {
 	return os.ReadFile(filepath.Clean(name))
+}
+
+func (OSFileWriter) Remove(name string) error {
+	return os.Remove(filepath.Clean(name))
+}
+
+// retiredFiles were installed by an earlier version and are no longer shipped.
+// An agent left behind is still offered to every dispatch that names it, with
+// instructions nobody maintains, so install takes it away like it puts the
+// current ones in place.
+var retiredFiles = []string{
+	filepath.Join("agents", "gardening-structure.md"),
+}
+
+// removeRetired deletes the retired files under baseDir. A file that is not
+// there is the normal case, not an error.
+func removeRetired(w io.Writer, fw FileWriter, baseDir string) error {
+	for _, rel := range retiredFiles {
+		dest := filepath.Join(baseDir, rel)
+		if _, err := fw.ReadFile(dest); err != nil {
+			continue
+		}
+		if err := fw.Remove(dest); err != nil {
+			return errors.WrapWithDetails(err, "removing retired file", "path", dest)
+		}
+		_, _ = fmt.Fprintf(w, "  Removed retired %s\n", dest)
+	}
+	return nil
 }
 
 type embeddedFile struct {
@@ -423,6 +452,10 @@ func Install(w io.Writer, fw FileWriter, personal bool) error {
 		}
 
 		_, _ = fmt.Fprintf(w, "  %s %s\n", action, dest)
+	}
+
+	if err := removeRetired(w, fw, baseDir); err != nil {
+		return err
 	}
 
 	// Install hooks into ~/.claude/settings.json (always — hooks are global).

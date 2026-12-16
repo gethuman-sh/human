@@ -160,6 +160,11 @@ func (m *mockFileWriter) WriteFile(name string, data []byte, _ os.FileMode) erro
 	return nil
 }
 
+func (m *mockFileWriter) Remove(name string) error {
+	delete(m.files, name)
+	return nil
+}
+
 func (m *mockFileWriter) ReadFile(name string) ([]byte, error) {
 	data, ok := m.files[name]
 	if !ok {
@@ -176,6 +181,7 @@ type failingFileWriter struct {
 func (f *failingFileWriter) MkdirAll(_ string, _ os.FileMode) error            { return nil }
 func (f *failingFileWriter) WriteFile(_ string, _ []byte, _ os.FileMode) error { return f.err }
 func (f *failingFileWriter) ReadFile(_ string) ([]byte, error)                 { return nil, os.ErrNotExist }
+func (f *failingFileWriter) Remove(_ string) error                             { return f.err }
 
 // mockStep implements WizardStep for orchestrator-level tests.
 type mockStep struct {

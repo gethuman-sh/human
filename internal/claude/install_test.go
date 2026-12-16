@@ -123,11 +123,12 @@ func TestEveryProjectGateFixersDetectTheirGate(t *testing.T) {
 }
 
 type mockFileWriter struct {
-	files   map[string][]byte
-	dirs    map[string]bool
-	mkdirFn func(path string) error
-	writeFn func(name string) error
-	readFn  func(name string) ([]byte, error)
+	files    map[string][]byte
+	dirs     map[string]bool
+	mkdirFn  func(path string) error
+	writeFn  func(name string) error
+	readFn   func(name string) ([]byte, error)
+	removeFn func(name string) error
 }
 
 func newMockFileWriter() *mockFileWriter {
@@ -154,6 +155,16 @@ func (m *mockFileWriter) WriteFile(name string, data []byte, _ os.FileMode) erro
 		}
 	}
 	m.files[name] = data
+	return nil
+}
+
+func (m *mockFileWriter) Remove(name string) error {
+	if m.removeFn != nil {
+		if err := m.removeFn(name); err != nil {
+			return err
+		}
+	}
+	delete(m.files, name)
 	return nil
 }
 
@@ -474,6 +485,48 @@ func TestInstall_WritesDeployFixSkillAndAgent(t *testing.T) {
 	assert.NotEmpty(t, fw.files[skillPath], "the deploy-fix skill must be installed")
 	assert.Equal(t, expanded(t, deployFixerAgentContent), string(fw.files[agentPath]))
 	assert.Equal(t, expanded(t, deployFixSkillContent), string(fw.files[skillPath]))
+}
+
+// An agent a newer version no longer ships is taken away on install, so no
+// dispatch can still reach its unmaintained instructions.
+func TestInstall_RemovesRetiredFiles(t *testing.T) {
+	fw := newMockFileWriter()
+	retired := filepath.Join(".claude", "agents", "gardening-structure.md")
+	fw.files[retired] = []byte("---\nname: gardening-structure\n---\n")
+
+	var buf bytes.Buffer
+	require.NoError(t, Install(&buf, fw, false))
+
+	assert.NotContains(t, fw.files, retired)
+	assert.Contains(t, buf.String(), "Removed retired "+retired)
+}
+
+func TestInstall_RetiredFileAbsentIsSilent(t *testing.T) {
+	fw := newMockFileWriter()
+	var buf bytes.Buffer
+	require.NoError(t, Install(&buf, fw, false))
+	assert.NotContains(t, buf.String(), "Removed retired")
+}
+
+func TestInstall_RetiredFileThatCannotBeRemovedFails(t *testing.T) {
+	fw := newMockFileWriter()
+	retired := filepath.Join(".claude", "agents", "gardening-structure.md")
+	fw.files[retired] = []byte("old")
+	fw.removeFn = func(string) error { return os.ErrPermission }
+
+	var buf bytes.Buffer
+	require.Error(t, Install(&buf, fw, false))
+}
+
+// No retired file may also be shipped: install would write it and remove it
+// in the same run.
+func TestRetiredFilesAreNotShipped(t *testing.T) {
+	fw := newMockFileWriter()
+	var buf bytes.Buffer
+	require.NoError(t, Install(&buf, fw, false))
+	for _, rel := range retiredFiles {
+		assert.NotContains(t, buf.String(), "Created "+filepath.Join(".claude", rel))
+	}
 }
 
 func TestInstall_OverwritesIdenticalFiles(t *testing.T) {
