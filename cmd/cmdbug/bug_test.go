@@ -196,6 +196,28 @@ func TestBuildBugCmd_findingFlags(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, sub.Flags().Lookup("scan"))
 	assert.NotNil(t, sub.Flags().Lookup("finding"))
+	assert.NotNil(t, sub.Flags().Lookup("area"))
+}
+
+// A gardening finding reaches the daemon with its area; one without is refused
+// before the daemon is asked, because nothing else can tell the areas apart.
+func TestBugCreate_gardeningArea(t *testing.T) {
+	token := "tok"
+	var got daemon.BugCreateRequest
+	addr := startTestDaemon(t, token,
+		func(req daemon.BugCreateRequest) (daemon.BugCreateResponse, error) {
+			got = req
+			return daemon.BugCreateResponse{Key: "SC-1", URL: "u"}, nil
+		}, nil)
+	pointEnvAtDaemon(t, addr, token)
+
+	cmd := BuildBugCmd()
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetArgs([]string{"create", "Slow board", "--scan", "gardening", "--finding", "board::n+1 call", "--area", "performance"})
+	require.NoError(t, cmd.Execute())
+	assert.Equal(t, "performance", got.Area)
+
+	require.Error(t, RunBugCreateRequest(&bytes.Buffer{}, daemon.BugCreateRequest{Title: "t", Scan: "gardening", Finding: "a::b"}))
 }
 
 func TestRunBugCreateRequest_findingOutcomes(t *testing.T) {

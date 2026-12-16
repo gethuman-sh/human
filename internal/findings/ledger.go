@@ -20,7 +20,9 @@ type Record struct {
 	Fingerprint string
 	Identity    string
 	TicketKey   string
-	FiledAt     time.Time
+	// Area is the upkeep area the finding belongs to, see AreaOf.
+	Area    string
+	FiledAt time.Time
 }
 
 // Ledger remembers which ticket carries each finding.
@@ -82,6 +84,10 @@ func Open(dbPath string) (*SQLiteLedger, error) {
 			return nil, errors.WrapWithDetails(err, "prepare findings database", "path", dbPath)
 		}
 	}
+	if err := ensureUpkeep(db); err != nil {
+		_ = db.Close()
+		return nil, errors.WrapWithDetails(err, "migrate findings database", "path", dbPath)
+	}
 	if err := ensureScanRunColumns(db); err != nil {
 		_ = db.Close()
 		return nil, errors.WrapWithDetails(err, "migrate findings database", "path", dbPath)
@@ -97,11 +103,11 @@ func (l *SQLiteLedger) Close() error {
 // Lookup returns the ticket recorded for a finding, if any.
 func (l *SQLiteLedger) Lookup(ctx context.Context, project, scan, fingerprint string) (Record, bool, error) {
 	row := l.db.QueryRowContext(ctx,
-		`SELECT identity, ticket_key, filed_at FROM findings WHERE project = ? AND scan = ? AND fingerprint = ?`,
+		`SELECT identity, ticket_key, area, filed_at FROM findings WHERE project = ? AND scan = ? AND fingerprint = ?`,
 		project, scan, fingerprint)
 	rec := Record{Project: project, Scan: scan, Fingerprint: fingerprint}
 	var filedAt string
-	err := row.Scan(&rec.Identity, &rec.TicketKey, &filedAt)
+	err := row.Scan(&rec.Identity, &rec.TicketKey, &rec.Area, &filedAt)
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return Record{}, false, nil
 	}
@@ -123,11 +129,11 @@ func (l *SQLiteLedger) Put(ctx context.Context, rec Record) error {
 		filedAt = time.Now()
 	}
 	_, err := l.db.ExecContext(ctx,
-		`INSERT INTO findings (project, scan, fingerprint, identity, ticket_key, filed_at)
-		 VALUES (?, ?, ?, ?, ?, ?)
+		`INSERT INTO findings (project, scan, fingerprint, identity, ticket_key, filed_at, area)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT (project, scan, fingerprint) DO UPDATE SET
-		   identity = excluded.identity, ticket_key = excluded.ticket_key, filed_at = excluded.filed_at`,
-		rec.Project, rec.Scan, rec.Fingerprint, rec.Identity, rec.TicketKey, filedAt.UTC().Format(time.RFC3339))
+		   identity = excluded.identity, ticket_key = excluded.ticket_key, filed_at = excluded.filed_at, area = excluded.area`,
+		rec.Project, rec.Scan, rec.Fingerprint, rec.Identity, rec.TicketKey, filedAt.UTC().Format(time.RFC3339), rec.Area)
 	if err != nil {
 		return errors.WrapWithDetails(err, "record finding", "scan", rec.Scan, "ticket", rec.TicketKey)
 	}

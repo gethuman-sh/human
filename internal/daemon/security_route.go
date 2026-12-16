@@ -18,6 +18,7 @@ type SecurityCreateRequest struct {
 	Scan        string `json:"scan,omitempty"`
 	Finding     string `json:"finding,omitempty"`
 	Recurring   bool   `json:"recurring,omitempty"`
+	Area        string `json:"area,omitempty"`
 }
 
 // AsFinding is the request as a scan finding, for FileFinding.
@@ -40,7 +41,7 @@ func ValidateSecurityCreate(req SecurityCreateRequest) error {
 	if strings.TrimSpace(req.Title) == "" {
 		return errors.WithDetails("security title must not be empty")
 	}
-	return validateFindingOrigin(req.Scan, req.Finding, req.Recurring)
+	return validateFindingOrigin(req.Scan, req.Finding, req.Recurring, req.Area)
 }
 
 // handleSecurityCreate files a security ticket on the PM tracker. One JSON arg,

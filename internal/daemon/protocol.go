@@ -451,6 +451,10 @@ type BoardView struct {
 	// run record lives on the daemon's machine. Absent when nothing is
 	// scheduled or the daemon predates it.
 	Scans []ScanStatus `json:"scans,omitempty"`
+	// Upkeep is the scan factory's log and each area's record, for the Bugs
+	// pane. Filled by the daemon's board route like Scans; absent when nothing
+	// was ever logged or the daemon predates it.
+	Upkeep *UpkeepView `json:"upkeep,omitempty"`
 }
 
 // Board flow states — whether the PIPELINE is producing, as distinct from

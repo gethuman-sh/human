@@ -216,6 +216,15 @@ type ReconcileDeps struct {
 	StartScanDeploy ScanFixStarter
 	ScanAutoFix     ScanAutoFixPolicy
 	ScanStarts      *ScanStartMemory
+	// UpkeepLog records what became of every scan-filed ticket, read from its
+	// markers; UpkeepMemo spares an unchanged ticket the work. ReadTicket
+	// reads one that left the board, and UpkeepProject resolves a card's
+	// project so colliding keys of two projects are not confused. A nil log
+	// or memo disables the pass; a nil reader leaves closed tickets unrecorded.
+	UpkeepLog     UpkeepLog
+	UpkeepMemo    *UpkeepMemo
+	ReadTicket    UpkeepTicketReader
+	UpkeepProject func(key string) string
 	// DaemonID is this machine's identity: it tells this daemon's own running
 	// stage from a peer's, and signs every marker the passes post.
 	DaemonID string
@@ -371,6 +380,11 @@ func reconcileOnce(ctx context.Context, deps ReconcileDeps) {
 	}
 	if n := reconcileScanFindings(ctx, cards, gate.forTakeover(cards), deps, time.Now()); n > 0 {
 		logger.Info().Int("started", n).Msg("board reconcile: started the fix of scan-filed tickets")
+	}
+	// Reads only: it records what the passes above and the stages did, and
+	// moves nothing, so it takes every card and no gate.
+	if n := reconcileUpkeepLog(ctx, cards, deps, time.Now()); n > 0 {
+		logger.Debug().Int("tickets", n).Msg("board reconcile: recorded scan-filed ticket events in the upkeep log")
 	}
 	// Last: the passes above all act on cards that are still ON the board, while
 	// this one reaches the runs whose card has left it — the orphan the close

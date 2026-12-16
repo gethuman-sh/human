@@ -51,6 +51,9 @@ type FindingRequest struct {
 	// as the dependency run's ticket: it is filed again once the earlier
 	// ticket is closed, however that happened, and never as a regression.
 	Recurring bool
+	// Area is the upkeep area a gardening finding names; every other scan's
+	// findings belong to the scan's own area.
+	Area string
 }
 
 // FindingResult is what became of a FindingRequest. Its fields match
@@ -124,7 +127,7 @@ func fileNewFinding(ctx context.Context, deps FindingDeps, req FindingRequest, f
 	// filed again on the next run, a ticket without its marker is not.
 	if err := deps.Ledger.Put(ctx, findings.Record{
 		Project: deps.Project, Scan: req.Scan, Fingerprint: fp, Identity: req.Finding,
-		TicketKey: created.Key, FiledAt: now(),
+		TicketKey: created.Key, Area: findings.AreaOf(req.Scan, req.Area), FiledAt: now(),
 	}); err != nil {
 		return FindingResult{}, errors.WrapWithDetails(err, "filed a ticket but could not record it", "ticket", created.Key)
 	}

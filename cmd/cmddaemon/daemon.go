@@ -1024,6 +1024,12 @@ func runDaemonForeground(cmd *cobra.Command, addr, chromeAddr, proxyAddr string,
 		},
 		ScanAutoFix: scanAutoFixPolicy(ds.srv.Projects),
 		ScanStarts:  daemon.NewScanStartMemory(),
+		// The upkeep log is read from the markers the stages already post;
+		// it writes nothing to any ticket.
+		UpkeepLog:     sharedUpkeepLog{},
+		UpkeepMemo:    daemon.NewUpkeepMemo(),
+		ReadTicket:    upkeepTicketReader(ds.srv.Projects, ds.vaultResolver),
+		UpkeepProject: upkeepProjectOf(ds.srv.Projects),
 		// A nil participation predicate means "participate in every visible
 		// project" — the backward-compatible default. A machine that opts into a
 		// narrower set supplies a predicate here (SC-2047 opt-in participation).
@@ -2273,6 +2279,7 @@ func boardViewFunc(fetch func() ([]daemon.TrackerIssuesResult, error), doctor *d
 		rememberBoardView(cache, project, view, logger)
 		daemon.MarkAgentProgress(view.Cards, progress(), daemonID, time.Now())
 		view.Scans = boardScanStatuses(ctx, reg)
+		view.Upkeep = boardUpkeep(ctx, reg)
 		return view, nil
 	}
 }
@@ -4830,7 +4837,7 @@ func launchScan(reg *daemon.ProjectRegistry, scan, since string) error {
 	if err := (dockerAgentLauncher{}).Launch(context.Background(), agentSpec.Name, skill, entry.Dir, entry.Dir, ""); err != nil {
 		return err
 	}
-	recordScanRun(ledgerProject(reg, entry), scan, head, since == "", time.Now())
+	recordScanRun(ledgerProject(reg, entry), scan, head, since, time.Now())
 	return nil
 }
 
@@ -4847,7 +4854,8 @@ func checkoutHead(dir string) string {
 // recordScanRun is best effort: a run that is not recorded only means the
 // scheduler may start the scan again one interval early, and a base that is
 // not recorded only makes the next run a full sweep.
-func recordScanRun(project, scan, head string, full bool, at time.Time) {
+func recordScanRun(project, scan, head, since string, at time.Time) {
+	full := since == ""
 	ledger, err := findings.Open(findings.DefaultDBPath())
 	if err != nil {
 		return
@@ -4855,6 +4863,7 @@ func recordScanRun(project, scan, head string, full bool, at time.Time) {
 	defer func() { _ = ledger.Close() }()
 	_ = ledger.RecordScanRun(context.Background(), project, scan, at)
 	_ = ledger.RecordScanBase(context.Background(), project, scan, head, full, at)
+	_ = ledger.AppendUpkeep(context.Background(), daemon.ScanRunEntry(project, scan, since, at))
 }
 
 // scanAutoFixPolicy opts a scan's tickets into the unattended fix when the scan
@@ -4916,11 +4925,25 @@ func scanSchedulerDeps(reg *daemon.ProjectRegistry, logger zerolog.Logger) daemo
 	}
 }
 
-// boardScanRuns is the run record the board reads on every refresh, opened once
-// rather than per refresh. A failed open is retried on the next refresh.
-var boardScanRuns struct {
+// sharedFindings is the findings store the board and the upkeep log pass read
+// on every refresh and every reconcile tick, opened once rather than per call.
+// A failed open is retried on the next call.
+var sharedFindings struct {
 	sync.Mutex
 	ledger *findings.SQLiteLedger
+}
+
+// sharedFindingsLedger returns the shared store, or nil when it cannot be
+// opened. database/sql serialises use of the one handle.
+func sharedFindingsLedger() *findings.SQLiteLedger {
+	sharedFindings.Lock()
+	defer sharedFindings.Unlock()
+	if sharedFindings.ledger == nil {
+		if ledger, err := findings.Open(findings.DefaultDBPath()); err == nil {
+			sharedFindings.ledger = ledger
+		}
+	}
+	return sharedFindings.ledger
 }
 
 // boardScanStatuses is the scheduled scans of the sole project with their runs,
@@ -4939,16 +4962,9 @@ func boardScanStatuses(ctx context.Context, reg *daemon.ProjectRegistry) []daemo
 	if len(schedules) == 0 {
 		return nil
 	}
-	boardScanRuns.Lock()
-	defer boardScanRuns.Unlock()
-	if boardScanRuns.ledger == nil {
-		if ledger, err := findings.Open(findings.DefaultDBPath()); err == nil {
-			boardScanRuns.ledger = ledger
-		}
-	}
 	var runs daemon.ScanRuns
-	if boardScanRuns.ledger != nil {
-		runs = boardScanRuns.ledger
+	if ledger := sharedFindingsLedger(); ledger != nil {
+		runs = ledger
 	}
 	return daemon.ScanStatuses(ctx, runs, ledgerProject(reg, entry), schedules)
 }

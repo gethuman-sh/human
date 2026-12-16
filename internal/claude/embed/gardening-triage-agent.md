@@ -113,6 +113,8 @@ The scheduled run files one ticket per finding and uses the **Identity** line to
 
 Write the concept, concern, rule and area in plain lower-case words the next run would choose again (`tracker kind`, `error wrapping`, `internal/jira`), never a candidate ID or a line number.
 
+The **Area** is the upkeep area the finding is recorded under, by the lens it came from: architecture, domain, duplication and complexity findings are `architecture`; maintainability and hygiene findings are `maintainability`; performance findings are `performance`.
+
 The **Fix kind** tells the fix run which proof the change must pass:
 
 - **tests-only**: an untested risky area. The fix adds tests and changes no production code.
@@ -181,6 +183,7 @@ This removes ALL intermediate dot-files (the survey, the candidates file, pipeli
 - **Effort**: small / medium / large
 - **Independent**: yes / no (depends on finding #N)
 - **Identity**: <the finding's stable identity, see "Finding identity">
+- **Area**: architecture / maintainability / performance
 - **Fix kind**: refactor / tests-only / performance
 
 ## Area Summaries

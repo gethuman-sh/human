@@ -18,6 +18,7 @@ type BugCreateRequest struct {
 	Scan        string `json:"scan,omitempty"`
 	Finding     string `json:"finding,omitempty"`
 	Recurring   bool   `json:"recurring,omitempty"`
+	Area        string `json:"area,omitempty"`
 }
 
 // BugCreateResponse reports the created bug ticket. When Skipped is set nothing
@@ -40,23 +41,26 @@ func ValidateBugCreate(req BugCreateRequest) error {
 	if strings.TrimSpace(req.Title) == "" {
 		return errors.WithDetails("bug title must not be empty")
 	}
-	return validateFindingOrigin(req.Scan, req.Finding, req.Recurring)
+	return validateFindingOrigin(req.Scan, req.Finding, req.Recurring, req.Area)
 }
 
 // validateFindingOrigin requires the scan and the finding identity together:
 // an identity without a scan has no namespace, and a scan without an identity
 // has nothing to deduplicate on.
-func validateFindingOrigin(scan, finding string, recurring bool) error {
+func validateFindingOrigin(scan, finding string, recurring bool, area string) error {
 	if scan == "" && finding == "" {
-		if recurring {
-			return errors.WithDetails("a recurring finding needs the scan name and the finding identity")
+		if recurring || area != "" {
+			return errors.WithDetails("a recurring finding, or one naming its area, needs the scan name and the finding identity")
 		}
 		return nil
 	}
 	if scan == "" || strings.TrimSpace(finding) == "" {
 		return errors.WithDetails("a scan finding needs both the scan name and the finding identity", "scan", scan)
 	}
-	return findings.ValidateScan(scan)
+	if err := findings.ValidateScan(scan); err != nil {
+		return err
+	}
+	return findings.ValidateArea(scan, area)
 }
 
 // handleBugCreate files a defect ticket on the PM tracker. One JSON arg,

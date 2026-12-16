@@ -20,7 +20,7 @@ func BuildBugCmd() *cobra.Command {
 		Use:   "bug",
 		Short: "Defect-ticket operations",
 	}
-	var description, scan, finding string
+	var description, scan, finding, area string
 	var recurring bool
 	createCmd := &cobra.Command{
 		Use:   "create TITLE",
@@ -38,6 +38,10 @@ a new ticket is filed as a regression of it.
 a scheduled run's single ticket: nothing is filed while the earlier ticket is
 open, and once it is closed, however that happened, the next run files a new one.
 
+--area names the upkeep area of a gardening finding (architecture,
+maintainability or performance); the daemon keeps a record per area of what
+became of the tickets filed. Every other scan's findings belong to its own area.
+
 Output: "<key>\t<url>" for a new ticket, followed by "\tregression of <key>"
 for a regression; "<key>\t<url>\tskipped: open" or "...\tskipped: declined"
 when nothing was filed and <key> is the earlier ticket.`,
@@ -47,7 +51,7 @@ when nothing was filed and <key> is the earlier ticket.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return RunBugCreateRequest(cmd.OutOrStdout(), daemon.BugCreateRequest{
-				Title: args[0], Description: description, Scan: scan, Finding: finding, Recurring: recurring,
+				Title: args[0], Description: description, Scan: scan, Finding: finding, Recurring: recurring, Area: area,
 			})
 		},
 	}
@@ -55,6 +59,7 @@ when nothing was filed and <key> is the earlier ticket.`,
 	createCmd.Flags().StringVar(&scan, "scan", "", "Name of the scan filing this finding (e.g. findbugs, deps); requires --finding")
 	createCmd.Flags().StringVar(&finding, "finding", "", "Stable identity of the finding, used to file it only once; requires --scan")
 	createCmd.Flags().BoolVar(&recurring, "recurring", false, "The finding recurs by design: file again once the earlier ticket is closed, never as a regression")
+	createCmd.Flags().StringVar(&area, "area", "", "Upkeep area of a gardening finding: architecture, maintainability or performance; requires --scan gardening")
 	bugCmd.AddCommand(createCmd)
 	return bugCmd
 }

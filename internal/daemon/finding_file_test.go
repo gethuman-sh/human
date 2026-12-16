@@ -234,6 +234,9 @@ func TestValidateBugCreate_findingOrigin(t *testing.T) {
 	assert.Error(t, ValidateBugCreate(BugCreateRequest{Title: "t", Scan: "Find Bugs", Finding: "a"}))
 	assert.Error(t, ValidateBugCreate(BugCreateRequest{Title: "t", Recurring: true}))
 	assert.NoError(t, ValidateBugCreate(BugCreateRequest{Title: "t", Scan: "deps", Finding: "run", Recurring: true}))
+	assert.NoError(t, ValidateBugCreate(BugCreateRequest{Title: "t", Scan: "gardening", Finding: "a::b", Area: "performance"}))
+	assert.Error(t, ValidateBugCreate(BugCreateRequest{Title: "t", Scan: "gardening", Finding: "a::b"}), "gardening must name its area")
+	assert.Error(t, ValidateBugCreate(BugCreateRequest{Title: "t", Area: "performance"}), "an area without a scan has nothing to belong to")
 }
 
 func TestValidateSecurityCreate_findingOrigin(t *testing.T) {
@@ -243,9 +246,9 @@ func TestValidateSecurityCreate_findingOrigin(t *testing.T) {
 
 // Both routes hand the same finding to FileFinding.
 func TestAsFinding(t *testing.T) {
-	want := FindingRequest{Title: "t", Description: "d", Scan: "s", Finding: "f", Recurring: true}
-	assert.Equal(t, want, BugCreateRequest{Title: "t", Description: "d", Scan: "s", Finding: "f", Recurring: true}.AsFinding())
-	assert.Equal(t, want, SecurityCreateRequest{Title: "t", Description: "d", Scan: "s", Finding: "f", Recurring: true}.AsFinding())
+	want := FindingRequest{Title: "t", Description: "d", Scan: "s", Finding: "f", Recurring: true, Area: "a"}
+	assert.Equal(t, want, BugCreateRequest{Title: "t", Description: "d", Scan: "s", Finding: "f", Recurring: true, Area: "a"}.AsFinding())
+	assert.Equal(t, want, SecurityCreateRequest{Title: "t", Description: "d", Scan: "s", Finding: "f", Recurring: true, Area: "a"}.AsFinding())
 }
 
 // The dependency run's ticket: one at a time, and a closed one, shipped or

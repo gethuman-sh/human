@@ -50,6 +50,22 @@ type ScanBase struct {
 	FullAt time.Time
 }
 
+// ensureUpkeep creates the upkeep log and gives a findings table written
+// before it the area column. The duplicate-column error is the expected answer
+// on every open after the first.
+func ensureUpkeep(db *sql.DB) error {
+	for _, stmt := range []string{upkeepSchema, upkeepIndex} {
+		if _, err := db.Exec(stmt); err != nil {
+			return errors.WrapWithDetails(err, "create upkeep log")
+		}
+	}
+	stmt := "ALTER TABLE findings ADD COLUMN area TEXT NOT NULL DEFAULT ''"
+	if _, err := db.Exec(stmt); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+		return errors.WrapWithDetails(err, "add findings column", "stmt", stmt)
+	}
+	return nil
+}
+
 // ensureScanRunColumns adds the scoped-run columns to a run record written
 // before they existed. The duplicate-column error is the expected answer on
 // every open after the first.

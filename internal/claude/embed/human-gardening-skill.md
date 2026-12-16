@@ -100,6 +100,7 @@ Take them in report order, which puts the highest impact first, and file **at mo
 ```bash
 human bug create "<finding title>" \
   --scan gardening --finding "<the finding's Identity line from the report>" \
+  --area "<the finding's Area line from the report>" \
   --description "<the finding's entry from the report: file, symbol, category, impact, evidence, why it matters, fix plan, effort, fix kind>"
 ```
 
