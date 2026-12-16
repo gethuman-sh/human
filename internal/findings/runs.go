@@ -59,9 +59,13 @@ func ensureUpkeep(db *sql.DB) error {
 			return errors.WrapWithDetails(err, "create upkeep log")
 		}
 	}
-	stmt := "ALTER TABLE findings ADD COLUMN area TEXT NOT NULL DEFAULT ''"
-	if _, err := db.Exec(stmt); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
-		return errors.WrapWithDetails(err, "add findings column", "stmt", stmt)
+	for _, stmt := range []string{
+		"ALTER TABLE findings ADD COLUMN area TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE upkeep_log ADD COLUMN title TEXT NOT NULL DEFAULT ''",
+	} {
+		if _, err := db.Exec(stmt); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+			return errors.WrapWithDetails(err, "add column", "stmt", stmt)
+		}
 	}
 	return nil
 }

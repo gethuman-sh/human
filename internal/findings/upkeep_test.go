@@ -42,7 +42,7 @@ func TestUpkeep_appendIsIdempotentAndRecentIsNewestFirst(t *testing.T) {
 	ctx := context.Background()
 	l := openMemory(t)
 	t0 := time.Date(2026, 12, 16, 3, 0, 0, 0, time.UTC)
-	filed := UpkeepEntry{At: t0, Area: AreaBugs, Scan: "findbugs", Event: EventFiled, TicketKey: "SC-1"}
+	filed := UpkeepEntry{At: t0, Area: AreaBugs, Scan: "findbugs", Event: EventFiled, TicketKey: "SC-1", Title: "Lost update"}
 	require.NoError(t, l.AppendUpkeep(ctx, filed))
 	require.NoError(t, l.AppendUpkeep(ctx, filed))
 	require.NoError(t, l.AppendUpkeep(ctx, UpkeepEntry{At: t0.Add(time.Hour), Scan: "findbugs", Event: EventRun, Detail: "full sweep"}))

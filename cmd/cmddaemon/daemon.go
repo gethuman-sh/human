@@ -5532,7 +5532,7 @@ func boardReconcileListerFunc(reg *daemon.ProjectRegistry, resolver *vault.Resol
 				// ticket belonging to someone else (SC-4063), and re-reading the
 				// issue per card would double the tick's tracker traffic for facts
 				// this loop is already holding.
-				go func(c tracker.Commenter, key, assignee, reporter string) {
+				go func(c tracker.Commenter, key, title, assignee, reporter string) {
 					defer wg.Done()
 					fetchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 					defer cancel()
@@ -5547,10 +5547,10 @@ func boardReconcileListerFunc(reg *daemon.ProjectRegistry, resolver *vault.Resol
 					}
 					mu.Lock()
 					cards = append(cards, daemon.ReconcileCard{
-						Key: key, Comments: comments, Assignee: assignee, Reporter: reporter,
+						Key: key, Title: title, Comments: comments, Assignee: assignee, Reporter: reporter,
 					})
 					mu.Unlock()
-				}(commenter, issue.Key, issue.Assignee, issue.Reporter)
+				}(commenter, issue.Key, issue.Title, issue.Assignee, issue.Reporter)
 			}
 		}
 		wg.Wait()

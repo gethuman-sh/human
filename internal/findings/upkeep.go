@@ -96,8 +96,11 @@ type UpkeepEntry struct {
 	Scan      string
 	Event     string
 	TicketKey string
-	Identity  string
-	Detail    string
+	// Title is the ticket's title when the entry was written, so the log
+	// reads without opening the tracker.
+	Title    string
+	Identity string
+	Detail   string
 }
 
 const upkeepSchema = `CREATE TABLE IF NOT EXISTS upkeep_log (
@@ -119,9 +122,9 @@ const upkeepIndex = `CREATE INDEX IF NOT EXISTS upkeep_log_ticket ON upkeep_log 
 // sees again without doubling it.
 func (l *SQLiteLedger) AppendUpkeep(ctx context.Context, e UpkeepEntry) error {
 	_, err := l.db.ExecContext(ctx,
-		`INSERT OR IGNORE INTO upkeep_log (project, at, area, scan, event, ticket_key, identity, detail)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		e.Project, e.At.UTC().Format(time.RFC3339), e.Area, e.Scan, e.Event, e.TicketKey, e.Identity, e.Detail)
+		`INSERT OR IGNORE INTO upkeep_log (project, at, area, scan, event, ticket_key, title, identity, detail)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		e.Project, e.At.UTC().Format(time.RFC3339), e.Area, e.Scan, e.Event, e.TicketKey, e.Title, e.Identity, e.Detail)
 	if err != nil {
 		return errors.WrapWithDetails(err, "append upkeep log", "event", e.Event, "ticket", e.TicketKey)
 	}
@@ -131,7 +134,7 @@ func (l *SQLiteLedger) AppendUpkeep(ctx context.Context, e UpkeepEntry) error {
 // RecentUpkeep returns a project's newest log entries, newest first.
 func (l *SQLiteLedger) RecentUpkeep(ctx context.Context, project string, limit int) ([]UpkeepEntry, error) {
 	rows, err := l.db.QueryContext(ctx,
-		`SELECT at, area, scan, event, ticket_key, identity, detail FROM upkeep_log
+		`SELECT at, area, scan, event, ticket_key, title, identity, detail FROM upkeep_log
 		 WHERE project = ? ORDER BY at DESC, rowid DESC LIMIT ?`, project, limit)
 	if err != nil {
 		return nil, errors.WrapWithDetails(err, "read upkeep log")
@@ -144,7 +147,7 @@ func (l *SQLiteLedger) RecentUpkeep(ctx context.Context, project string, limit i
 // first, which is what each area's record is computed from.
 func (l *SQLiteLedger) TicketUpkeep(ctx context.Context, project string) ([]UpkeepEntry, error) {
 	rows, err := l.db.QueryContext(ctx,
-		`SELECT at, area, scan, event, ticket_key, identity, detail FROM upkeep_log
+		`SELECT at, area, scan, event, ticket_key, title, identity, detail FROM upkeep_log
 		 WHERE project = ? AND ticket_key != '' ORDER BY at, rowid`, project)
 	if err != nil {
 		return nil, errors.WrapWithDetails(err, "read upkeep log")
@@ -158,7 +161,7 @@ func scanUpkeep(rows *sql.Rows, project string) ([]UpkeepEntry, error) {
 	for rows.Next() {
 		e := UpkeepEntry{Project: project}
 		var at string
-		if err := rows.Scan(&at, &e.Area, &e.Scan, &e.Event, &e.TicketKey, &e.Identity, &e.Detail); err != nil {
+		if err := rows.Scan(&at, &e.Area, &e.Scan, &e.Event, &e.TicketKey, &e.Title, &e.Identity, &e.Detail); err != nil {
 			return nil, errors.WrapWithDetails(err, "read upkeep entry")
 		}
 		parsed, err := time.Parse(time.RFC3339, at)

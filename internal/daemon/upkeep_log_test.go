@@ -86,13 +86,13 @@ func TestReconcileUpkeepLog_recordsAnOpenCardOnceUntilItChanges(t *testing.T) {
 	log := &fakeUpkeepLog{records: []findings.Record{{Scan: "gardening", TicketKey: "SC-1", Identity: "x::y", Area: findings.AreaPerformance}}}
 	deps := upkeepDeps(log)
 	thread := scanTicketThread()[:3]
-	cards := []ReconcileCard{{Key: "SC-1", Comments: thread}, {Key: "SC-9"}}
+	cards := []ReconcileCard{{Key: "SC-1", Title: "Slow board", Comments: thread}, {Key: "SC-9"}}
 
 	assert.Equal(t, 1, reconcileUpkeepLog(context.Background(), cards, deps, upkeepT0))
 	assert.Equal(t, []string{"SC-1 filed regression of SC-0", "SC-1 fix-failed other"}, log.events())
 	first := log.entries[0]
 	assert.Equal(t, findings.UpkeepEntry{Project: "", At: upkeepT0, Area: findings.AreaPerformance, Scan: "gardening",
-		Event: findings.EventFiled, TicketKey: "SC-1", Identity: "x::y", Detail: "regression of SC-0"}, first)
+		Event: findings.EventFiled, TicketKey: "SC-1", Title: "Slow board", Identity: "x::y", Detail: "regression of SC-0"}, first)
 
 	assert.Zero(t, reconcileUpkeepLog(context.Background(), cards, deps, upkeepT0), "an unchanged card costs nothing")
 	assert.Len(t, log.entries, 2)
@@ -111,9 +111,9 @@ func TestReconcileUpkeepLog_readsTicketsOffTheBoard(t *testing.T) {
 	}
 	deps := upkeepDeps(log)
 	var read []string
-	deps.ReadTicket = func(_ context.Context, key string) (bool, []tracker.Comment, error) {
+	deps.ReadTicket = func(_ context.Context, key string) (UpkeepTicket, error) {
 		read = append(read, key)
-		return key == "SC-1", scanTicketThread()[:1], nil
+		return UpkeepTicket{Closed: key == "SC-1", Title: "Lost update", Comments: scanTicketThread()[:1]}, nil
 	}
 
 	reconcileUpkeepLog(context.Background(), nil, deps, upkeepT0)
@@ -122,6 +122,7 @@ func TestReconcileUpkeepLog_readsTicketsOffTheBoard(t *testing.T) {
 	assert.NotContains(t, log.events(), "SC-2 closed ")
 	for _, e := range log.entries {
 		assert.Equal(t, findings.AreaBugs, e.Area, "a record without an area takes its scan's")
+		assert.Equal(t, "Lost update", e.Title, "an entry carries the ticket's title as the tracker reads it")
 	}
 
 	read = nil
@@ -157,20 +158,69 @@ func TestReconcileUpkeepLog_failuresRecordNothingAndRetry(t *testing.T) {
 
 	unreadable := &fakeUpkeepLog{records: []findings.Record{{Scan: "findbugs", TicketKey: "SC-1"}}}
 	deps = upkeepDeps(unreadable)
-	deps.ReadTicket = func(context.Context, string) (bool, []tracker.Comment, error) { return false, nil, assert.AnError }
+	deps.ReadTicket = func(context.Context, string) (UpkeepTicket, error) { return UpkeepTicket{}, assert.AnError }
 	assert.Zero(t, reconcileUpkeepLog(context.Background(), nil, deps, upkeepT0))
 	assert.Empty(t, unreadable.entries)
 }
 
 func TestUpkeepViewOf(t *testing.T) {
 	assert.Nil(t, UpkeepViewOf(nil, nil), "a project that never logged anything carries no section")
-	view := UpkeepViewOf(
-		[]findings.AreaRecord{{Area: findings.AreaBugs, Filed: 3, Merged: 1, NotNeeded: 1, Rejected: 1, FixFailed: 2, Open: 0}},
-		[]findings.UpkeepEntry{{At: upkeepT0, Area: findings.AreaBugs, Scan: "findbugs", Event: findings.EventMerged, TicketKey: "SC-1", Identity: "i", Detail: "pr"}},
-	)
+	e := func(key, event, detail string, minutes int) findings.UpkeepEntry {
+		return findings.UpkeepEntry{At: upkeepT0.Add(time.Duration(minutes) * time.Minute), Area: findings.AreaBugs, Scan: "findbugs",
+			Event: event, TicketKey: key, Title: "Title " + key, Identity: "id " + key, Detail: detail}
+	}
+	tickets := []findings.UpkeepEntry{
+		e("SC-1", findings.EventFiled, "", 0), e("SC-1", findings.EventMerged, "https://pr/1", 10), e("SC-1", findings.EventClosed, "", 11),
+		e("SC-2", findings.EventFiled, "", 0), e("SC-2", findings.EventClosed, "", 12),
+	}
+	recent := []findings.UpkeepEntry{tickets[4], tickets[2], tickets[1]}
+	view := UpkeepViewOf(tickets, recent)
 	require.NotNil(t, view)
-	assert.Equal(t, []UpkeepAreaRecord{{Area: "bugs", Filed: 3, Merged: 1, NotNeeded: 1, Rejected: 1, FixFailed: 2}}, view.Areas)
-	assert.Equal(t, []UpkeepLogEntry{{At: "2026-12-16T03:00:00Z", Area: "bugs", Scan: "findbugs", Event: "merged", Key: "SC-1", Identity: "i", Detail: "pr"}}, view.Log)
+	assert.Equal(t, []UpkeepAreaRecord{{Area: "bugs", Filed: 2, Merged: 1, Rejected: 1}}, view.Areas)
+	require.Len(t, view.Log, 2, "the close after a merge says nothing the merge did not")
+	assert.Equal(t, UpkeepLogEntry{At: "2026-12-16T03:12:00Z", Area: "bugs", Scan: "findbugs", Event: "closed",
+		Text: "Closed without a fix", Key: "SC-2", Title: "Title SC-2", Identity: "id SC-2"}, view.Log[0])
+	assert.Equal(t, "Fix merged", view.Log[1].Text)
+	assert.Equal(t, "https://pr/1", view.Log[1].Detail)
+}
+
+// Every line reads as plain words: no branch names, hashes or verdict codes.
+func TestUpkeepText(t *testing.T) {
+	for _, c := range []struct{ scan, event, detail, want string }{
+		{"findbugs", "run", "full sweep", "Bug scan: checked the whole codebase"},
+		{"security", "run", "changes since 0123456789ab", "Security scan: checked the changes since its last run"},
+		{"deps", "run", "full sweep", "Dependency check: checked the whole codebase"},
+		{"gardening", "run", "full sweep", "Gardening scan: checked the whole codebase"},
+		{"custom", "run", "full sweep", "custom scan: checked the whole codebase"},
+		{"findbugs", "filed", "", "Filed"},
+		{"findbugs", "filed", "regression of SC-3", "Filed again: it came back after the fix in SC-3"},
+		{"gardening", "fixed", "refactor/sc-1", "Fix ready for review"},
+		{"findbugs", "review-passed", "pass", "Passed review"},
+		{"findbugs", "review-failed", "fail", "Failed review"},
+		{"gardening", "fix-failed", "exhausted-fix-rounds", "Fix failed: ran out of attempts"},
+		{"findbugs", "fix-failed", "other", "Fix failed"},
+		{"findbugs", "no-fix", "not-a-bug", "No fix needed: not a bug"},
+		{"gardening", "no-fix", "finding-gone", "No fix needed: the problem is already gone"},
+		{"deps", "no-fix", "nothing-landed", "No fix needed: no upgrade could be applied"},
+		{"findbugs", "no-fix", "some-new-verdict", "No fix needed"},
+		{"findbugs", "merged", "https://pr/1", "Fix merged"},
+		{"findbugs", "deploy-failed", "", "Merge failed"},
+		{"findbugs", "closed", "", "Closed without a fix"},
+		{"findbugs", "something-new", "", "something-new"},
+	} {
+		assert.Equal(t, c.want, UpkeepText(c.scan, c.event, c.detail), c.event+" "+c.detail)
+	}
+}
+
+// Each kind a stage may stop with has words, except "other", which says
+// nothing more than that the fix failed.
+func TestUpkeepText_everyBlockerKindHasWords(t *testing.T) {
+	for _, kind := range marker.BlockerKinds() {
+		if kind == "other" {
+			continue
+		}
+		assert.NotEmpty(t, fixFailures[kind], kind)
+	}
 }
 
 func TestScanRunEntry(t *testing.T) {

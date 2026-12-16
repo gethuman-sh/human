@@ -31,7 +31,10 @@ var BoardReconcileJitter = 0.5
 // ReconcileCard pairs an open PM ticket key with its comment thread, the input
 // the reconcile pass derives a board placement from.
 type ReconcileCard struct {
-	Key      string
+	Key string
+	// Title is the ticket's title, for passes that tell a person what a card
+	// is about; no pass decides anything on it.
+	Title    string
 	Comments []tracker.Comment
 	// Assignee and Reporter answer whose ticket this is, the fact the work gate
 	// needs to refuse another person's work (SC-4063). Empty on both means the

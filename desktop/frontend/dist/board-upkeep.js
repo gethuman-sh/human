@@ -18,42 +18,27 @@ export function recordText(r) {
     if (r.rejected)
         parts.push(`${r.rejected} rejected`);
     if (r.fixFailed)
-        parts.push(`${r.fixFailed} fix failed`);
-    return `${r.area}: ${parts.join(" · ")}`;
+        parts.push(`${r.fixFailed} with a failed fix`);
+    return `${capitalize(r.area)}: ${parts.join(" · ")}`;
 }
-const RECORD_TITLE = "Each ticket counts once by its outcome. Not needed: the finding was gone, or there was nothing to land. " +
-    "Rejected: closed without a fix, judged wrong or not worth it. Fix failed: a fix failed or could not prove itself at least once.";
-// entryText says what one log entry records.
-export function entryText(e) {
-    const key = e.key ?? "";
-    const detail = e.detail ?? "";
-    switch (e.event) {
-        case "run":
-            return `${e.scan} ran: ${detail || "full sweep"}`;
-        case "filed":
-            return `${key} filed: ${e.identity ?? ""}${detail ? ` (${detail})` : ""}`;
-        case "fixed":
-            return `${key} fixed${detail ? ` on ${detail}` : ""}, in review`;
-        case "review-passed":
-            return `${key} review passed`;
-        case "review-failed":
-            return `${key} review failed${detail ? `: ${detail}` : ""}`;
-        case "fix-failed":
-            return `${key} fix failed${detail ? `: ${detail}` : ""}`;
-        case "no-fix":
-            return `${key} needs no fix${detail ? `: ${detail}` : ""}`;
-        case "merged":
-            return `${key} merged`;
-        case "deploy-failed":
-            return `${key} deploy failed`;
-        case "closed":
-            return `${key} closed`;
-        default:
-            return `${key} ${e.event}`.trim();
-    }
+function capitalize(s) {
+    return s ? s[0].toUpperCase() + s.slice(1) : s;
+}
+const RECORD_TITLE = "Each ticket counts once by its outcome. Not needed: the problem was already gone, or there was nothing to apply. " +
+    "Rejected: closed without a fix. With a failed fix: a fix failed at least once, whatever happened next.";
+// hoverText is the detail behind a line, for a reader who wants it: the
+// finding's identity and, for a merge, the pull request.
+function hoverText(e) {
+    const parts = [];
+    if (e.identity)
+        parts.push(e.identity);
+    if (e.event === "merged" && e.detail)
+        parts.push(e.detail);
+    return parts.join("\n");
 }
 // upkeepHTML is the log section under the pane's three rows. Empty when the
 // daemon sent no log, so a project that never ran a scan shows nothing new.
+// Each line reads: when, area, what happened, and the ticket it happened to.
 export function upkeepHTML(view, nowMs) {
     if (!view || (!view.areas?.length && !view.log?.length))
         return "";
@@ -63,9 +48,15 @@ export function upkeepHTML(view, nowMs) {
     const entries = (view.log ?? [])
         .map((e) => {
         const when = sinceText(e.at, nowMs);
-        const area = e.area ? `<span class="upkeep-area">${esc(e.area)}</span>` : "";
-        const title = e.event === "merged" && e.detail ? ` title="${esc(e.detail)}"` : "";
-        return `<li class="upkeep-entry upkeep-${esc(e.event)}"${title}><span class="upkeep-when">${esc(when)}</span>${area}<span class="upkeep-what">${esc(entryText(e))}</span></li>`;
+        const area = `<span class="upkeep-area">${esc(e.area ?? "")}</span>`;
+        const ticket = e.key
+            ? `<span class="upkeep-ticket"><span class="upkeep-key">${esc(e.key)}</span> ${esc(e.title ?? "")}</span>`
+            : "";
+        const hover = hoverText(e);
+        const title = hover ? ` title="${esc(hover)}"` : "";
+        return (`<li class="upkeep-entry upkeep-${esc(e.event)}"${title}>` +
+            `<span class="upkeep-when">${esc(when)}</span>${area}` +
+            `<span class="upkeep-what">${esc(e.text || e.event)}</span>${ticket}</li>`);
     })
         .join("");
     return (`<section class="column upkeep-log">` +

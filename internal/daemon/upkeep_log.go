@@ -17,9 +17,15 @@ type UpkeepLog interface {
 	UnclosedFindings(ctx context.Context) ([]findings.Record, error)
 }
 
-// UpkeepTicketReader reads a scan-filed ticket that is not on the board:
-// whether it is closed, and its comments.
-type UpkeepTicketReader func(ctx context.Context, key string) (closed bool, comments []tracker.Comment, err error)
+// UpkeepTicket is what the log pass reads of a ticket that is not on the board.
+type UpkeepTicket struct {
+	Closed   bool
+	Title    string
+	Comments []tracker.Comment
+}
+
+// UpkeepTicketReader reads a scan-filed ticket that is not on the board.
+type UpkeepTicketReader func(ctx context.Context, key string) (UpkeepTicket, error)
 
 // upkeepReadsPerPass bounds the tracker reads one pass spends on tickets that
 // left the board. The first pass after an upgrade may find every ticket a scan
@@ -165,7 +171,7 @@ func reconcileUpkeepLog(ctx context.Context, all []ReconcileCard, deps Reconcile
 			if deps.UpkeepMemo.unchanged(rec, len(card.Comments)) {
 				continue
 			}
-			if appendUpkeepEvents(ctx, deps, rec, card.Comments, false, now) {
+			if appendUpkeepEvents(ctx, deps, rec, UpkeepTicket{Title: card.Title, Comments: card.Comments}, now) {
 				deps.UpkeepMemo.recorded(rec, len(card.Comments))
 				recorded++
 			}
@@ -176,12 +182,12 @@ func reconcileUpkeepLog(ctx context.Context, all []ReconcileCard, deps Reconcile
 		}
 		reads++
 		deps.UpkeepMemo.read(rec, now)
-		closed, comments, err := deps.ReadTicket(ctx, rec.TicketKey)
+		ticket, err := deps.ReadTicket(ctx, rec.TicketKey)
 		if err != nil {
 			deps.Logger.Debug().Err(err).Str("pm", rec.TicketKey).Msg("upkeep log: cannot read a scan-filed ticket off the board")
 			continue
 		}
-		if appendUpkeepEvents(ctx, deps, rec, comments, closed, now) {
+		if appendUpkeepEvents(ctx, deps, rec, ticket, now) {
 			recorded++
 		}
 	}
@@ -198,7 +204,7 @@ func upkeepSameProject(deps ReconcileDeps, rec findings.Record) bool {
 // closed. It reports whether every write landed: a ticket with a failed write
 // is read again next pass, and the log keeps each event once however often it
 // is written.
-func appendUpkeepEvents(ctx context.Context, deps ReconcileDeps, rec findings.Record, comments []tracker.Comment, closed bool, now time.Time) bool {
+func appendUpkeepEvents(ctx context.Context, deps ReconcileDeps, rec findings.Record, ticket UpkeepTicket, now time.Time) bool {
 	area := rec.Area
 	if area == "" {
 		area = findings.AreaOf(rec.Scan, "")
@@ -206,11 +212,11 @@ func appendUpkeepEvents(ctx context.Context, deps ReconcileDeps, rec findings.Re
 	entry := func(ev UpkeepEvent) findings.UpkeepEntry {
 		return findings.UpkeepEntry{
 			Project: rec.Project, At: ev.At, Area: area, Scan: rec.Scan, Event: ev.Event,
-			TicketKey: rec.TicketKey, Identity: rec.Identity, Detail: ev.Detail,
+			TicketKey: rec.TicketKey, Title: ticket.Title, Identity: rec.Identity, Detail: ev.Detail,
 		}
 	}
-	events := UpkeepEvents(comments)
-	if closed {
+	events := UpkeepEvents(ticket.Comments)
+	if ticket.Closed {
 		events = append(events, UpkeepEvent{At: now, Event: findings.EventClosed})
 	}
 	ok := true

@@ -36,25 +36,28 @@ func (sharedUpkeepLog) UnclosedFindings(ctx context.Context) ([]findings.Record,
 // upkeepTicketReader reads a scan-filed ticket that left the board from the PM
 // tracker of the project it belongs to.
 func upkeepTicketReader(reg *daemon.ProjectRegistry, resolver *vault.Resolver) daemon.UpkeepTicketReader {
-	return func(ctx context.Context, key string) (bool, []tracker.Comment, error) {
+	return func(ctx context.Context, key string) (daemon.UpkeepTicket, error) {
 		entry, err := reg.EntryForKey(key)
 		if err != nil {
-			return false, nil, err
+			return daemon.UpkeepTicket{}, err
 		}
 		provider, _, err := resolvePMProvider(entry.Dir, entry.EnvLookup(), resolver)
 		if err != nil {
-			return false, nil, err
+			return daemon.UpkeepTicket{}, err
 		}
 		issue, err := provider.GetIssue(ctx, key)
 		if err != nil {
-			return false, nil, err
+			return daemon.UpkeepTicket{}, err
 		}
 		comments, err := provider.ListComments(ctx, key)
 		if err != nil {
-			return false, nil, err
+			return daemon.UpkeepTicket{}, err
 		}
-		closed := issue.StatusType == tracker.CategoryDone || issue.StatusType == tracker.CategoryClosed
-		return closed, comments, nil
+		return daemon.UpkeepTicket{
+			Closed:   issue.StatusType == tracker.CategoryDone || issue.StatusType == tracker.CategoryClosed,
+			Title:    issue.Title,
+			Comments: comments,
+		}, nil
 	}
 }
 
@@ -90,5 +93,5 @@ func boardUpkeep(ctx context.Context, reg *daemon.ProjectRegistry) *daemon.Upkee
 	if err != nil {
 		return nil
 	}
-	return daemon.UpkeepViewOf(findings.AreaRecords(tickets), recent)
+	return daemon.UpkeepViewOf(tickets, recent)
 }
