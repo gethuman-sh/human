@@ -46,6 +46,13 @@ func TestDecide(t *testing.T) {
 	assert.Equal(t, SkipDeclined, Decide(PriorDeclined))
 }
 
+func TestDecideRecurring(t *testing.T) {
+	assert.Equal(t, File, DecideRecurring(PriorNone))
+	assert.Equal(t, SkipOpen, DecideRecurring(PriorOpen))
+	assert.Equal(t, File, DecideRecurring(PriorFixed))
+	assert.Equal(t, File, DecideRecurring(PriorDeclined))
+}
+
 func TestLedger_roundTripAndSupersede(t *testing.T) {
 	ctx := context.Background()
 	l, err := Open(filepath.Join(t.TempDir(), "sub", "findings.db"))

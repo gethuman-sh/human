@@ -197,3 +197,11 @@ func TestRunScanScheduler_launchesOnItsInterval(t *testing.T) {
 		t.Fatal("the scheduler never launched the due scan")
 	}
 }
+
+// The scheduled dependency run files its ticket and stops: the upgrades are
+// that ticket's fix run.
+func TestScanAgentFor_depsFilesTheTicketOnly(t *testing.T) {
+	a, ok := ScanAgentFor(DepsScan)
+	require.True(t, ok)
+	assert.Equal(t, "/human-deps --file-ticket", a.Skill)
+}

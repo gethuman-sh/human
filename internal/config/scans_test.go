@@ -65,9 +65,9 @@ func TestScanSchedules_brokenEntriesAreErrorsAndNotScheduled(t *testing.T) {
 }
 
 func TestScanSchedules_goodEntrySurvivesABadNeighbour(t *testing.T) {
-	doc := scanDoc(t, "scans:\n  deps:\n    every: daily\n  findbugs:\n    every: 24h\n")
+	doc := scanDoc(t, "scans:\n  gardening:\n    every: daily\n  findbugs:\n    every: 24h\n")
 	assert.Equal(t, []ScanSchedule{{Scan: "findbugs", Every: 24 * time.Hour}}, doc.ScanSchedules())
 	problems := scanProblems(doc)
 	require.Len(t, problems, 1)
-	assert.Equal(t, "deps", problems[0].Instance)
+	assert.Equal(t, "gardening", problems[0].Instance)
 }

@@ -180,7 +180,7 @@
       },
       "terminal": true,
       "reopenable": true,
-      "holds": "The no-fix verdict survived the challenge. Clean terminal — no code change is warranted.",
+      "holds": "The no-fix verdict survived the challenge. Clean terminal — no code change is warranted. For a dependency run: nothing landed and the gate passes, recorded as verdict: nothing-landed, and the ticket is closed.",
       "who_may_act": [
         "user"
       ],
@@ -496,7 +496,7 @@
       "runs": "human-planner",
       "marker": "[human:planning-started]",
       "where": "board_transition.go launchPlanningOrFix, from launchForwardStage / isPlanningRetry / launchDecidedStage",
-      "guard": "the ticket belongs to no fix pipeline: classifyFixPipeline returns fixNone from the recorded [human:pipeline] marker, the ticket kind and the marker heuristic, in that order (SC-5793)",
+      "guard": "the ticket belongs to no fix pipeline: classifyFixPipeline returns fixNone from the recorded [human:pipeline] marker, a dependency run's [human:finding], the ticket kind and the marker heuristic, in that order (SC-5793)",
       "doc": "A drop on Planning. From planned it is a replan; from stopped or substrate-down it is a retry in place. Every one of these dispatches classifies first: planning is the stage for tickets whose plan a planner writes, so a bug or security ticket takes fix-resumed-instead-of-planning to preflight instead — the same question the rework and build-retry paths ask (SC-2986/SC-2989), asked at the planning sites too (SC-5793)."
     },
     {
@@ -573,11 +573,50 @@
       ],
       "dst": "preflight",
       "actor": "daemon",
-      "runs": "human-autofix",
+      "runs": "human-autofix | human-deps",
       "marker": "[human:implementation-started]",
       "guard": "the ticket carries [human:finding] from a scan that is scheduled in the project's .humanconfig scans: section, no stage has touched it, and fewer than ScanFixConcurrency (2) scan-filed tickets have a stage running; the forward transition then classifies it (classifyFixPipeline), so a security ticket runs human-security-fix instead",
       "where": "board_reconcile_scanfix.go reconcileScanFindings (oldest finding first) → cmd/cmddaemon StartScanFix → ApplyTransition Backlog→Planning → launchPlanningOrFix; opt-in by cmd/cmddaemon.scanAutoFixPolicy",
-      "doc": "The scan factory: a ticket a scheduled scan filed is started without a person, through the same transition a drop on Planning takes, so the work gate, the cross-daemon claim and the idempotency guard all apply unchanged. Scheduling the scan is the opt-in; a scan started by hand from the board, with no schedule, leaves its tickets in Backlog for a person. The cap bounds the containers and pull requests one scan can put in flight. A ticket a person or an earlier run moved, stopped or failed is not in Backlog and is never restarted here: retrying is the retry policy's, a stop is the person's."
+      "doc": "The scan factory: a ticket a scheduled scan filed is started without a person, through the same transition a drop on Planning takes, so the work gate, the cross-daemon claim and the idempotency guard all apply unchanged. Scheduling the scan is the opt-in; a scan started by hand from the board, with no schedule, leaves its tickets in Backlog for a person. The cap bounds the containers and pull requests one scan can put in flight. A ticket a person or an earlier run moved, stopped or failed is not in Backlog and is never restarted here: retrying is the retry policy's, a stop is the person's. A ticket the scheduled dependency run filed starts the dependency pipeline instead (/human-deps <KEY> --board, [human:pipeline] kind: deps), because classifyFixPipeline reads the scan that filed it before the ticket kind."
+    },
+    {
+      "name": "deps-upgrades-landed",
+      "src": [
+        "preflight"
+      ],
+      "dst": "handed-off",
+      "actor": "skill",
+      "runs": "human-deps",
+      "marker": "[human:ready-for-review]",
+      "state_key": "stage.implementation exit=done",
+      "prompt": "human-deps-skill.md Board run: hand the branch on, case 1",
+      "doc": "A dependency run committed at least one upgrade the project's gate accepts on its branch deps/<key> and hands it to review. It has no preflight, triage or verify phase of its own: the gate is its proof, so it leaves preflight straight for the handoff, without `review: inline`, and the daemon chains the reviewer."
+    },
+    {
+      "name": "deps-nothing-landed",
+      "src": [
+        "preflight"
+      ],
+      "dst": "resolved-no-fix",
+      "actor": "skill",
+      "runs": "human-deps",
+      "marker": "[human:no-fix-needed]",
+      "state_key": "stage.implementation exit=done",
+      "prompt": "human-deps-skill.md Board run: hand the branch on, case 2",
+      "doc": "Every candidate was deferred by the cooldown or refused by the gate, and the gate passes on the untouched branch. The run records verdict: nothing-landed and closes the ticket, so the next scheduled run, which files recurring, can file a fresh one; refusals are tried again then."
+    },
+    {
+      "name": "deps-gate-red",
+      "src": [
+        "preflight"
+      ],
+      "dst": "stopped",
+      "actor": "skill",
+      "runs": "human-deps",
+      "marker": "[human:implementation-failed]",
+      "state_key": "stage.implementation exit=needs-human-work",
+      "prompt": "human-deps-skill.md Board run: hand the branch on, case 3",
+      "doc": "The gate fails on the branch before any upgrade is applied: the project is broken, not the upgrades, so no upgrade can be proven. The item stops with kind: other, and the stage retry policy applies as to any failed implementation."
     },
     {
       "name": "preflight-clear",
@@ -1179,7 +1218,7 @@
       "runs": "human-autofix",
       "marker": "[human:implementation-started]",
       "where": "board_transition.go launchPlanningOrFix (the isPlanningRetry retry, the forward drop, the decided planning stage) and refuseIfUnplanned → resumeFixInsteadOfPlanning (the plan gate)",
-      "doc": "The machine was about to plan a ticket whose plan its own run writes, and asked first. Every path that starts or restarts planning — the in-place retry the recovery sweep drives, the forward drop, a decision answered while the card sits in planning — and the plan gate that would otherwise refuse an implementation launch for having no plan, all classify the ticket (classifyFixPipeline: the recorded [human:pipeline] marker, then the ticket kind, then the marker heuristic) and resume the fix pipeline rather than dispatching the feature planner. Before this, each site assumed 'in planning, therefore a feature': SC-4244's bug was refused for having no plan, driven into planning, told a person to run planning, and ended with a feature plan (SC-5793). The fix pipeline posts [human:implementation-started] and [human:pipeline], so the card moves to the stage where the work actually is. One case deliberately does not resume: a planner already RUNNING on the ticket withholds, because a second agent on one ticket is worse than one wrong one, and that planner's own ending re-enters this transition."
+      "doc": "The machine was about to plan a ticket whose plan its own run writes, and asked first. Every path that starts or restarts planning — the in-place retry the recovery sweep drives, the forward drop, a decision answered while the card sits in planning — and the plan gate that would otherwise refuse an implementation launch for having no plan, all classify the ticket (classifyFixPipeline: the recorded [human:pipeline] marker, then a dependency run's [human:finding], then the ticket kind, then the marker heuristic) and resume the fix pipeline rather than dispatching the feature planner. Before this, each site assumed 'in planning, therefore a feature': SC-4244's bug was refused for having no plan, driven into planning, told a person to run planning, and ended with a feature plan (SC-5793). The fix pipeline posts [human:implementation-started] and [human:pipeline], so the card moves to the stage where the work actually is. One case deliberately does not resume: a planner already RUNNING on the ticket withholds, because a second agent on one ticket is worse than one wrong one, and that planner's own ending re-enters this transition."
     },
     {
       "name": "plan-redrive-exhausted",
@@ -1359,7 +1398,7 @@
       "runs": "human-planner",
       "marker": "[human:planning-started]",
       "where": "board_transition.go reopenResolved → launchPlanningOrFix; desktop App.Reopen",
-      "guard": "the ticket belongs to no fix pipeline: classifyFixPipeline returns fixNone from the recorded [human:pipeline] marker, the ticket kind and the marker heuristic, in that order (SC-5793)",
+      "guard": "the ticket belongs to no fix pipeline: classifyFixPipeline returns fixNone from the recorded [human:pipeline] marker, a dependency run's [human:finding], the ticket kind and the marker heuristic, in that order (SC-5793)",
       "doc": "A person judged the nothing-to-do terminal wrong and re-plans. Separate from every retry gesture because the automatic relaunch drives the identical same-stage request — only an explicitly human call may re-run a clean terminal. A re-open classifies like every other planning start: a [human:nothing-to-do] reached on a bug by a planner that was never its to run re-enters the fix pipeline, not the planner (SC-5793)."
     },
     {

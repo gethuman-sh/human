@@ -540,12 +540,8 @@ func (d BoardTransitionDeps) dispatchNonForwardMove(ctx context.Context, req Boa
 	// SC-2986 hole, here on the rework path — so it is classified first and
 	// re-dispatched to its own fix pipeline, which re-derives the plan (SC-2989).
 	case isReworkTransition(req.To, card):
-		switch d.classifyFixPipeline(ctx, req.PMKey, comments) {
-		case fixBug:
-			err := d.ApplyFix(ctx, BoardFixRequest{PMKey: req.PMKey, PMTitle: req.PMTitle})
-			return true, err == nil, err
-		case fixSecurity:
-			err := d.ApplySecurityFix(ctx, SecurityFixRequest{PMKey: req.PMKey, PMTitle: req.PMTitle})
+		if kind := d.classifyFixPipeline(ctx, req.PMKey, comments); kind != fixNone {
+			err := d.applyGuardedFix(ctx, req.PMKey, kind)
 			return true, err == nil, err
 		}
 		launched, err := d.startAgentStage(ctx, req.PMKey, BoardImplementation, ImplementationStartedHeader,
@@ -588,12 +584,8 @@ func (d BoardTransitionDeps) dispatchNonForwardMove(ctx context.Context, req Boa
 	// planning the pipeline runs itself (SC-2986). A plan-executing build has an
 	// intact plan on the ticket; a fresh executor picks it up.
 	case isBuildRetry(req.To, card):
-		switch d.classifyFixPipeline(ctx, req.PMKey, comments) {
-		case fixBug:
-			err := d.ApplyFix(ctx, BoardFixRequest{PMKey: req.PMKey, PMTitle: req.PMTitle})
-			return true, err == nil, err
-		case fixSecurity:
-			err := d.ApplySecurityFix(ctx, SecurityFixRequest{PMKey: req.PMKey, PMTitle: req.PMTitle})
+		if kind := d.classifyFixPipeline(ctx, req.PMKey, comments); kind != fixNone {
+			err := d.applyGuardedFix(ctx, req.PMKey, kind)
 			return true, err == nil, err
 		}
 		launched, err := d.startAgentStage(ctx, req.PMKey, BoardImplementation, ImplementationStartedHeader,
@@ -657,12 +649,8 @@ func (d BoardTransitionDeps) reopenResolved(ctx context.Context, req BoardTransi
 				" re-examine it rather than repeating the earlier conclusion",
 			WaitCause(""))
 	}
-	switch d.classifyFixPipeline(ctx, req.PMKey, comments) {
-	case fixBug:
-		err := d.ApplyFix(ctx, BoardFixRequest{PMKey: req.PMKey, PMTitle: req.PMTitle})
-		return err == nil, err
-	case fixSecurity:
-		err := d.ApplySecurityFix(ctx, SecurityFixRequest{PMKey: req.PMKey, PMTitle: req.PMTitle})
+	if kind := d.classifyFixPipeline(ctx, req.PMKey, comments); kind != fixNone {
+		err := d.applyGuardedFix(ctx, req.PMKey, kind)
 		return err == nil, err
 	}
 	return d.startAgentStage(ctx, req.PMKey, BoardImplementation, ImplementationStartedHeader,
@@ -735,9 +723,17 @@ type BoardFixRequest struct {
 // board implementation stage, so the failure watcher and the build→review
 // chain apply to a bug fix unchanged.
 func (d BoardTransitionDeps) ApplyFix(ctx context.Context, req BoardFixRequest) error {
-	comments, err := d.Commenter.ListComments(ctx, req.PMKey)
+	return d.applyGuardedFix(ctx, req.PMKey, fixBug)
+}
+
+// applyGuardedFix launches the fix pipeline kind unless that pipeline, or the
+// review it chains into, is already running on the ticket. It is the launch
+// behind every gesture-shaped entry: the fix button, the security-fix button,
+// and the rework, build-retry and re-open moves of a fix-built card.
+func (d BoardTransitionDeps) applyGuardedFix(ctx context.Context, pmKey string, kind fixPipeline) error {
+	comments, err := d.Commenter.ListComments(ctx, pmKey)
 	if err != nil {
-		return errors.WrapWithDetails(err, "loading PM comments for fix", "pm", req.PMKey)
+		return errors.WrapWithDetails(err, "loading PM comments for fix", "pm", pmKey)
 	}
 	// Idempotency: a re-drop or a Retry click while the fix agent — or the
 	// review it chains into — is still running must not launch a second one.
@@ -754,7 +750,7 @@ func (d BoardTransitionDeps) ApplyFix(ctx context.Context, req BoardFixRequest) 
 	if _, state := latestStageState(comments, BoardVerification); state == BoardRunning {
 		return nil
 	}
-	_, err = d.launchFixPipeline(ctx, req.PMKey, fixBug, "")
+	_, err = d.launchFixPipeline(ctx, pmKey, kind, "")
 	return err
 }
 
@@ -787,10 +783,7 @@ func (d BoardTransitionDeps) ApplyFix(ctx context.Context, req BoardFixRequest) 
 // ever reaching here — the guard they need is classifyFixPipeline answering
 // fixNone, not a second check of this launcher.
 func (d BoardTransitionDeps) launchFixPipeline(ctx context.Context, pmKey string, kind fixPipeline, extra string) (bool, error) {
-	skill, identity := "/human-autofix ", "fix"
-	if kind == fixSecurity {
-		skill, identity = "/human-security-fix ", "security"
-	}
+	skill, identity := fixPipelineSkill(kind)
 	launched, err := d.startAgentStage(ctx, pmKey, BoardImplementation, ImplementationStartedHeader,
 		skill+pmKey+" --board"+extra, WaitCause(""), false)
 	if launched {
@@ -802,6 +795,19 @@ func (d BoardTransitionDeps) launchFixPipeline(ctx context.Context, pmKey string
 		})
 	}
 	return launched, err
+}
+
+// fixPipelineSkill names the skill a fix pipeline kind runs and the identity its
+// [human:pipeline] marker records.
+func fixPipelineSkill(kind fixPipeline) (skill, identity string) {
+	switch kind {
+	case fixSecurity:
+		return "/human-security-fix ", "security"
+	case fixDeps:
+		return "/human-deps ", "deps"
+	default:
+		return "/human-autofix ", "fix"
+	}
 }
 
 // SecurityFixRequest is the wire request for launching the security-fix pipeline
@@ -819,20 +825,7 @@ type SecurityFixRequest struct {
 // chain apply to a security fix unchanged. The only difference from ApplyFix is
 // the skill invoked: a security-tuned triage/verify pass instead of autofix.
 func (d BoardTransitionDeps) ApplySecurityFix(ctx context.Context, req SecurityFixRequest) error {
-	comments, err := d.Commenter.ListComments(ctx, req.PMKey)
-	if err != nil {
-		return errors.WrapWithDetails(err, "loading PM comments for security fix", "pm", req.PMKey)
-	}
-	// Idempotency mirrors ApplyFix: a re-drop or Retry click while the fix agent
-	// — or the review it chains into — is still running must not launch a second.
-	if _, state := latestStageState(comments, BoardImplementation); state == BoardRunning {
-		return nil
-	}
-	if _, state := latestStageState(comments, BoardVerification); state == BoardRunning {
-		return nil
-	}
-	_, err = d.launchFixPipeline(ctx, req.PMKey, fixSecurity, "")
-	return err
+	return d.applyGuardedFix(ctx, req.PMKey, fixSecurity)
 }
 
 // startAgentStage launches the agent and, only when one actually started, posts
@@ -3581,6 +3574,7 @@ const (
 	fixNone     fixPipeline = iota // an ordinary plan-executing build
 	fixBug                         // autofix (/human-autofix)
 	fixSecurity                    // security-fix (/human-security-fix)
+	fixDeps                        // dependency upgrades (/human-deps)
 )
 
 // classifyFixPipeline reports which pipeline owns a ticket, if any — self-planning
@@ -3605,6 +3599,11 @@ func (d BoardTransitionDeps) classifyFixPipeline(ctx context.Context, pmKey stri
 	// this landed keeps today's behaviour (SC-2989).
 	if p := recordedPipeline(comments); p != fixNone {
 		return p
+	}
+	// A dependency-run ticket is filed as a bug so it shows in the bug pane,
+	// so the scan that filed it decides before the ticket kind does.
+	if scan, _, ok := scanFindingOf(comments); ok && scan == DepsScan {
+		return fixDeps
 	}
 	if d.Getter != nil {
 		if issue, err := d.Getter.GetIssue(ctx, pmKey); err == nil && issue != nil {

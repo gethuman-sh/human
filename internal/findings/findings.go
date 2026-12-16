@@ -74,6 +74,16 @@ const (
 	SkipDeclined
 )
 
+// DecideRecurring maps a prior to an action for a finding that recurs by
+// design, such as the dependency run's single ticket: one ticket at a time, and
+// once it is closed, however it was closed, the next run files a fresh one.
+func DecideRecurring(prior Prior) Action {
+	if prior == PriorOpen {
+		return SkipOpen
+	}
+	return File
+}
+
 // Decide maps what became of the earlier ticket to what the scan does now.
 func Decide(prior Prior) Action {
 	switch prior {

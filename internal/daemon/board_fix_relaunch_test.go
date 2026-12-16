@@ -140,3 +140,44 @@ func TestFixRelaunchLeavesPlanExecutingBuildUntouched(t *testing.T) {
 	assert.Equal(t, 1, l.calls)
 	assert.NotContains(t, l.prompt, "/human-autofix")
 }
+
+// A dependency-run ticket is filed as a bug, so the scan that filed it must
+// decide before the ticket kind does, or its retry would start autofix.
+func TestClassifyFixPipeline_depsFindingBeatsBugKind(t *testing.T) {
+	comments := []tracker.Comment{
+		cmt(markerBody(FindingMarker(DepsScan, "0123456789abcdef", "")), time.Unix(1, 0)),
+	}
+	deps := newDeps(&fakeCommenter{}, &fakeLauncher{}, &fakeDeployer{})
+	deps.Getter = &fakeGetter{issue: &tracker.Issue{Type: "Bug"}}
+	assert.Equal(t, fixDeps, deps.classifyFixPipeline(context.Background(), "SC-1", comments))
+
+	recorded := []tracker.Comment{cmt(PipelineStartedHeader+"\nkind: deps", time.Unix(1, 0))}
+	assert.Equal(t, fixDeps, newDeps(&fakeCommenter{}, &fakeLauncher{}, &fakeDeployer{}).
+		classifyFixPipeline(context.Background(), "SC-1", recorded))
+}
+
+// A failed dependency run is retried as a dependency run, and records it.
+func TestBuildRetry_depsTicketRelaunchesDepsPipeline(t *testing.T) {
+	c := &fakeCommenter{comments: []tracker.Comment{
+		cmt(markerBody(FindingMarker(DepsScan, "0123456789abcdef", "")), time.Unix(1, 0)),
+		cmt("[human:implementation-started]", time.Unix(2, 0)),
+		cmt("[human:implementation-failed]\nagent died", time.Unix(3, 0)),
+	}}
+	l := &fakeLauncher{}
+	deps := newDeps(c, l, &fakeDeployer{})
+	deps.Getter = &fakeGetter{issue: &tracker.Issue{Type: "Bug"}}
+	err := deps.ApplyTransition(context.Background(), BoardTransitionRequest{
+		PMKey: "SC-1", From: BoardImplementation, To: BoardImplementation})
+	require.NoError(t, err)
+	assert.Contains(t, l.prompt, "/human-deps SC-1 --board")
+	assert.Contains(t, c.added, PipelineStartedHeader+"\nkind: deps")
+}
+
+func TestFixPipelineSkill(t *testing.T) {
+	for kind, want := range map[fixPipeline]string{
+		fixBug: "/human-autofix ", fixSecurity: "/human-security-fix ", fixDeps: "/human-deps ",
+	} {
+		skill, _ := fixPipelineSkill(kind)
+		assert.Equal(t, want, skill)
+	}
+}

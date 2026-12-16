@@ -47,6 +47,10 @@ type FindingRequest struct {
 	Description string
 	Scan        string
 	Finding     string
+	// Recurring marks a finding that comes back by design on every run, such
+	// as the dependency run's ticket: it is filed again once the earlier
+	// ticket is closed, however that happened, and never as a regression.
+	Recurring bool
 }
 
 // FindingResult is what became of a FindingRequest. Its fields match
@@ -90,6 +94,9 @@ func FileFinding(ctx context.Context, deps FindingDeps, req FindingRequest) (Fin
 	}
 
 	action := findings.Decide(prior)
+	if req.Recurring {
+		action = findings.DecideRecurring(prior)
+	}
 	if skipped := skippedReason(action); skipped != "" {
 		return FindingResult{Key: rec.TicketKey, URL: issueURL(priorIssue), Skipped: skipped}, nil
 	}

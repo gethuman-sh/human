@@ -21,6 +21,7 @@ func BuildBugCmd() *cobra.Command {
 		Short: "Defect-ticket operations",
 	}
 	var description, scan, finding string
+	var recurring bool
 	createCmd := &cobra.Command{
 		Use:   "create TITLE",
 		Short: "File a bug on the configured PM group (auto-scoped, bug-typed — no --project, no --type)",
@@ -33,6 +34,10 @@ carries each finding: while that ticket is open, or after it was closed without
 a shipped fix, nothing new is filed; if its fix shipped and the finding is back,
 a new ticket is filed as a regression of it.
 
+--recurring is for a finding that comes back on every run by design, such as
+a scheduled run's single ticket: nothing is filed while the earlier ticket is
+open, and once it is closed, however that happened, the next run files a new one.
+
 Output: "<key>\t<url>" for a new ticket, followed by "\tregression of <key>"
 for a regression; "<key>\t<url>\tskipped: open" or "...\tskipped: declined"
 when nothing was filed and <key> is the earlier ticket.`,
@@ -42,13 +47,14 @@ when nothing was filed and <key> is the earlier ticket.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return RunBugCreateRequest(cmd.OutOrStdout(), daemon.BugCreateRequest{
-				Title: args[0], Description: description, Scan: scan, Finding: finding,
+				Title: args[0], Description: description, Scan: scan, Finding: finding, Recurring: recurring,
 			})
 		},
 	}
 	createCmd.Flags().StringVar(&description, "description", "", "Bug description in markdown (separate from title)")
 	createCmd.Flags().StringVar(&scan, "scan", "", "Name of the scan filing this finding (e.g. findbugs, deps); requires --finding")
 	createCmd.Flags().StringVar(&finding, "finding", "", "Stable identity of the finding, used to file it only once; requires --scan")
+	createCmd.Flags().BoolVar(&recurring, "recurring", false, "The finding recurs by design: file again once the earlier ticket is closed, never as a regression")
 	bugCmd.AddCommand(createCmd)
 	return bugCmd
 }

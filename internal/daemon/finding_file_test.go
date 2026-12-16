@@ -232,6 +232,8 @@ func TestValidateBugCreate_findingOrigin(t *testing.T) {
 	assert.Error(t, ValidateBugCreate(BugCreateRequest{Title: "t", Scan: "findbugs"}))
 	assert.Error(t, ValidateBugCreate(BugCreateRequest{Title: "t", Finding: "a::b::c"}))
 	assert.Error(t, ValidateBugCreate(BugCreateRequest{Title: "t", Scan: "Find Bugs", Finding: "a"}))
+	assert.Error(t, ValidateBugCreate(BugCreateRequest{Title: "t", Recurring: true}))
+	assert.NoError(t, ValidateBugCreate(BugCreateRequest{Title: "t", Scan: "deps", Finding: "run", Recurring: true}))
 }
 
 func TestValidateSecurityCreate_findingOrigin(t *testing.T) {
@@ -241,7 +243,33 @@ func TestValidateSecurityCreate_findingOrigin(t *testing.T) {
 
 // Both routes hand the same finding to FileFinding.
 func TestAsFinding(t *testing.T) {
-	want := FindingRequest{Title: "t", Description: "d", Scan: "s", Finding: "f"}
-	assert.Equal(t, want, BugCreateRequest{Title: "t", Description: "d", Scan: "s", Finding: "f"}.AsFinding())
-	assert.Equal(t, want, SecurityCreateRequest{Title: "t", Description: "d", Scan: "s", Finding: "f"}.AsFinding())
+	want := FindingRequest{Title: "t", Description: "d", Scan: "s", Finding: "f", Recurring: true}
+	assert.Equal(t, want, BugCreateRequest{Title: "t", Description: "d", Scan: "s", Finding: "f", Recurring: true}.AsFinding())
+	assert.Equal(t, want, SecurityCreateRequest{Title: "t", Description: "d", Scan: "s", Finding: "f", Recurring: true}.AsFinding())
+}
+
+// The dependency run's ticket: one at a time, and a closed one, shipped or
+// not, never blocks the next run and never reads as a regression.
+func TestFileFinding_recurringFilesAgainOnceClosed(t *testing.T) {
+	ctx := context.Background()
+	ft, _, deps := findingFixture(t)
+	req := FindingRequest{Title: "Upgrade dependencies", Scan: "deps", Finding: "dependency upgrades", Recurring: true}
+	_, err := FileFinding(ctx, deps, req)
+	require.NoError(t, err)
+
+	resp, err := FileFinding(ctx, deps, req)
+	require.NoError(t, err)
+	assert.Equal(t, SkippedOpen, resp.Skipped, "one ticket at a time")
+
+	ft.issues["SC-A"].StatusType = tracker.CategoryClosed
+	resp, err = FileFinding(ctx, deps, req)
+	require.NoError(t, err)
+	assert.Equal(t, FindingResult{Key: "SC-B", URL: "https://t/SC-B"}, resp, "closed without a fix files again")
+
+	ft.issues["SC-B"].StatusType = tracker.CategoryDone
+	ft.comments["SC-B"] = append(ft.comments["SC-B"], tracker.Comment{Body: DeployedBody("https://pr/2"), Created: time.Unix(300, 0)})
+	resp, err = FileFinding(ctx, deps, req)
+	require.NoError(t, err)
+	assert.Empty(t, resp.RegressionOf, "a shipped run is not regressed by the next one")
+	assert.NotContains(t, ft.created[2].Description, "fixed this finding earlier")
 }

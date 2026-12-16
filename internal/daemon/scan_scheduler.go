@@ -26,7 +26,14 @@ type ScanAgent struct {
 var scanAgents = map[string]ScanAgent{
 	"findbugs": {Name: "findbugs", Skill: "/human-findbugs"},
 	"security": {Name: "findsecurity", Skill: "/human-security"},
+	// The scheduled dependency run only files its one ticket; the upgrades are
+	// that ticket's fix run, so they go through review and the PR like any fix.
+	DepsScan: {Name: "findupgrades", Skill: "/human-deps --file-ticket"},
 }
+
+// DepsScan is the dependency run's scan name. Its ticket is fixed by the
+// dependency pipeline, not by autofix.
+const DepsScan = "deps"
 
 // ScanAgentFor returns how to launch a scan.
 func ScanAgentFor(scan string) (ScanAgent, bool) {
