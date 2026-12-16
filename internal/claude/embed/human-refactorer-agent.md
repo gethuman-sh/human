@@ -58,6 +58,8 @@ Apply the fix plan's steps. Each step preserves behaviour; none adds a feature, 
 
 Never edit the pinning test files from step 2. A refactoring that needs them changed has changed the behaviour they pin.
 
+For a **performance** fix, make the change of algorithm or I/O pattern the finding names: fewer calls, a batch instead of a loop, a map instead of a search. Do not reach the threshold by micro-tuning the benchmarked path (allocation tweaks, hoisted constants, loop rewrites); a gain made that way is **unproven**, because it is small, fragile, and reverses with the next change of compiler or data.
+
 ### 5. Prove it
 
 All of these must hold for a **refactor**:

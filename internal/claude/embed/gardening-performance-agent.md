@@ -36,6 +36,10 @@ A map, slice, cache, queue or log that grows with input or uptime and is never t
 
 Synchronous I/O, locks held across I/O, or sleeps on a request path or in a loop that runs often.
 
+### Algorithmic complexity
+
+Work that grows faster than its input needs: a loop inside a loop over data that grows (quadratic matching, repeated linear search where a map or an index would do), sorting or rebuilding a collection inside a loop, recomputing a value the loop could carry.
+
 ### Over-eager polling
 
 A poller or timer whose interval is much shorter than the rate at which what it watches can change, or that does a full listing where a change token or a conditional request exists.
@@ -68,7 +72,7 @@ human pipeline append gardening \
 EOF
 ```
 
-`--category` is one of: N+1 call / Remote call in a loop / Missing limit / Unbounded growth / Blocking on a hot path / Over-eager polling.
+`--category` is one of: N+1 call / Remote call in a loop / Algorithmic complexity / Missing limit / Unbounded growth / Blocking on a hot path / Over-eager polling.
 
 The command returns `{"id":"C-00N","duplicate":true|false}`. A `"duplicate": true` response means a finding with the same file, line, and category is already in the candidates file. Move on.
 
@@ -76,6 +80,7 @@ If no performance issues are found, append nothing and state in your final reply
 
 ## Principles
 
+- **Algorithm changes beat micro-optimizations.** Report a finding whose fix changes the amount of work: the complexity class, the number of calls, the rows read. Do not report one whose fix only makes the same work cheaper (fewer allocations, a faster builder, a hoisted constant, a tighter loop body): that gain is small, fragile, and reverses with the next change of compiler or data.
 - Every fix must preserve behavior. Adding a limit that drops results the caller relied on, or caching a value that must be fresh, changes behavior: say so and lower the confidence.
 - Report only what can be measured. The fix run commits a benchmark before it changes anything and lands only if the benchmark improves.
 - Code that runs once at startup, or on a few items by design, is not a finding.

@@ -119,7 +119,7 @@ The **Fix kind** tells the fix run which proof the change must pass:
 - **performance**: a performance finding. The fix lands only behind a benchmark that improves.
 - **refactor**: everything else. The fix lands behind tests pinning today's behavior.
 
-Order the report so that, within each impact level, the findings a scheduled run should file first come first: the ones that unblock others, then the ones with the most measured cost.
+Order the report so that, within each impact level, the findings a scheduled run should file first come first: the ones that unblock others, then the ones with the most measured cost. Among performance findings, a change of algorithm or I/O pattern comes before anything else; a finding whose only fix is a micro-optimization is a false positive.
 
 ### 8. Write final report
 
