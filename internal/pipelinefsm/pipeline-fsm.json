@@ -616,7 +616,7 @@
       "marker": "[human:ready-for-review]",
       "state_key": "stage.implementation exit=done",
       "prompt": "human-refactor-skill.md Step 5 case 1",
-      "doc": "The refactoring is proven behaviour-preserving: tests pinning today's behaviour were committed first, the gate passes after, the pinning tests are untouched and pass, and coverage of the touched functions did not drop. The run checks the proof itself rather than trusting the refactorer's report, then hands refactor/<key> to review without `review: inline`, and the daemon chains the reviewer."
+      "doc": "The fix is proven under the proof its fix kind calls for. A refactoring: tests pinning today's behaviour were committed first, the gate passes after, the pinning tests are untouched and pass, and coverage of the touched functions did not drop. A tests-only fix: the branch changes no production file and coverage of the area rose. A performance fix: the refactoring proof plus a committed benchmark whose median improved by at least 10%, measured by the run itself on the pin commit and on the branch. The run checks the proof itself rather than trusting the refactorer's report, then hands refactor/<key> to review without `review: inline`, and the daemon chains the reviewer."
     },
     {
       "name": "refactor-unproven",

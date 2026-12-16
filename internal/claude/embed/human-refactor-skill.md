@@ -1,6 +1,6 @@
 ---
 name: human-refactor
-description: Apply the refactoring a gardening ticket describes behind a behaviour-preservation proof, and hand the branch to review only when the proof holds
+description: Apply the fix a gardening ticket describes behind a proof — behaviour preserved for a refactoring, production code untouched for added tests, a measured gain for a performance fix — and hand the branch to review only when the proof holds
 ---
 
 # Refactor Behind a Proof
@@ -17,7 +17,7 @@ human get <KEY>
 human feedback <KEY> implementation
 ```
 
-The ticket carries the finding, its evidence and a fix plan. The feedback prints what earlier reviews of this ticket found; take it into the dispatch below.
+The ticket carries the finding, its evidence, a fix plan and a **Fix kind**: `refactor`, `tests-only` or `performance`. A ticket without the line is a `refactor`. The feedback prints what earlier reviews of this ticket found; take it into the dispatch below.
 
 ## Step 2: Baseline
 
@@ -32,7 +32,7 @@ Run the project's gate once on the branch before anything changes (its `Makefile
 ## Step 3: Pin, refactor, prove
 
 ```
-Task(subagent_type="human-refactorer", model="sonnet", prompt="Apply the fix plan of ticket <KEY> on branch refactor/<key>, which is checked out. Commit prefix: <output of `human commits prefix <KEY>`>. Pin today's behaviour of the touched code in tests and commit them first, then refactor, then prove the result under the rules in your instructions, and report in your report format. <the feedback from Step 1, if any>")
+Task(subagent_type="human-refactorer", model="sonnet", prompt="Apply the fix plan of ticket <KEY> on branch refactor/<key>, which is checked out. Fix kind: <refactor | tests-only | performance>. Commit prefix: <output of `human commits prefix <KEY>`>. Pin today's behaviour of the touched code in tests and commit them first, then make the change the fix kind calls for, then prove the result under the rules in your instructions, and report in your report format. <the feedback from Step 1, if any>")
 ```
 
 ## Step 4: Check the proof yourself
@@ -43,6 +43,14 @@ The agent's report is a claim. Before handing anything on, check the two parts o
 git diff <pin commit> HEAD -- <pinning test files>   # must print nothing
 git log --oneline <pin commit>..HEAD                 # the refactoring commit, and nothing else
 ```
+
+For a **tests-only** fix, check instead that the branch changed no production file:
+
+```bash
+git diff --name-only <pin commit>^ HEAD              # test files and test data only
+```
+
+For a **performance** fix, measure the gain yourself rather than trusting the reported numbers: run the benchmark 5 times on the pin commit (`git switch --detach <pin commit>`), then 5 times on the branch (`git switch refactor/<key>`), and compare the medians. Less than 10% better is **unproven**.
 
 Run the gate once more on the branch. If any of this disagrees with the report, treat the outcome as **unproven**, with what you found as the reason.
 
@@ -102,4 +110,4 @@ JSON
 
 <!-- human:include model-tiers -->
 
-The refactorer runs at `sonnet`: its failure is visible, as a red pinned test, a red gate or lower coverage, and this run checks the proof itself before the `opus` reviewer the daemon chains reads the branch.
+The refactorer runs at `sonnet`: its failure is visible, as a red pinned test, a red gate, lower coverage or a benchmark that did not improve, and this run checks the proof itself before the `opus` reviewer the daemon chains reads the branch.
